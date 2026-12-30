@@ -62,6 +62,9 @@ public class SecurityConfig {
                                 "/api/v1/tickets/{ticketNo}/dispute/recheck", "/api/v1/tickets/{ticketNo}/dispute/proposal",
                                 "/api/v1/tickets/{ticketNo}/dispute/proposal/confirm",
                                 "/api/v1/files").authenticated()
+                        // Everyone has only the own lines and choices.
+                        .requestMatchers("/api/v1/notifications", "/api/v1/notifications/unread-count", "/api/v1/notifications/{id}/read",
+                                "/api/v1/notifications/read-all", "/api/v1/notification-preferences").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/{id}/backup", "/api/v1/users/{id}/leave").authenticated()
                         .requestMatchers("/api/v1/users", "/api/v1/users/{id}", "/api/v1/users/{id}/resend-invite",
                                 "/api/v1/users/{id}/deactivation-check", "/api/v1/users/{id}/deactivate", "/api/v1/users/{id}/activate",

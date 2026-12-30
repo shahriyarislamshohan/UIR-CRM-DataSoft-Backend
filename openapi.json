@@ -2418,6 +2418,10 @@
         "required" : [ "hasOlder", "notifications" ],
         "type" : "object"
       },
+      "NotificationType" : {
+        "enum" : [ "CRITICAL_TICKET", "DEADLINE_MISSED", "NEEDS_ME", "DEADLINE_NEAR", "STATUS_CHANGED", "CHAT_MESSAGE" ],
+        "type" : "string"
+      },
       "NotificationView" : {
         "properties" : {
           "count" : {
@@ -2448,7 +2452,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "count", "id", "read" ],
+        "required" : [ "count", "id", "level", "read", "title", "updatedAt" ],
         "type" : "object"
       },
       "OpenChatRequest" : {
@@ -3107,8 +3111,7 @@
             "type" : "boolean"
           },
           "group" : {
-            "minLength" : 1,
-            "type" : "string"
+            "$ref" : "#/components/schemas/NotificationType"
           },
           "inApp" : {
             "type" : "boolean"
@@ -3126,7 +3129,7 @@
             "type" : "boolean"
           },
           "group" : {
-            "type" : "string"
+            "$ref" : "#/components/schemas/NotificationType"
           },
           "inApp" : {
             "type" : "boolean"
@@ -3136,9 +3139,12 @@
           },
           "label" : {
             "type" : "string"
+          },
+          "sms" : {
+            "type" : "boolean"
           }
         },
-        "required" : [ "email", "emailLocked", "inApp", "inAppLocked" ],
+        "required" : [ "email", "emailLocked", "group", "inApp", "inAppLocked", "label", "sms" ],
         "type" : "object"
       },
       "PreferencesRequest" : {
@@ -6247,6 +6253,14 @@
     "/api/v1/notifications/read-all" : {
       "post" : {
         "operationId" : "markAllRead",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "ticketNo",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "responses" : {
           "204" : {
             "description" : "No Content"

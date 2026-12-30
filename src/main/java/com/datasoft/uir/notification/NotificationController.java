@@ -1,9 +1,8 @@
 package com.datasoft.uir.notification;
 
-import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
-
+import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.auth.Me;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
@@ -19,45 +18,54 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** UC22. Built in phase 9. */
+/** UC22. */
 @RestController
 @RequestMapping("/api/v1")
 public class NotificationController {
 
+    private final Inbox inbox;
+    private final Preferences preferences;
+
+    public NotificationController(Inbox inbox, Preferences preferences) {
+        this.inbox = inbox;
+        this.preferences = preferences;
+    }
+
     @GetMapping("/notifications")
-    NotificationPage notifications(@RequestParam(required = false) Long beforeId) {
-        throw notBuiltYet();
+    NotificationPage notifications(@Me CurrentUser me, @RequestParam(required = false) Long beforeId) {
+        return inbox.page(me, beforeId);
     }
 
     @GetMapping("/notifications/unread-count")
-    UnreadCount unreadCount() {
-        throw notBuiltYet();
+    UnreadCount unreadCount(@Me CurrentUser me) {
+        return inbox.unread(me);
     }
 
     @PostMapping("/notifications/{id}/read")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void markRead(@PathVariable long id) {
-        throw notBuiltYet();
+    void markRead(@Me CurrentUser me, @PathVariable long id) {
+        inbox.read(me, id);
     }
 
+    /** ticketNo: only the lines of this ticket, because it is open now. */
     @PostMapping("/notifications/read-all")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void markAllRead() {
-        throw notBuiltYet();
+    void markAllRead(@Me CurrentUser me, @RequestParam(required = false) String ticketNo) {
+        inbox.readAll(me, ticketNo);
     }
 
     @GetMapping("/notification-preferences")
-    List<PreferenceView> preferences() {
-        throw notBuiltYet();
+    List<PreferenceView> preferences(@Me CurrentUser me) {
+        return preferences.of(me);
     }
 
     @PutMapping("/notification-preferences")
-    List<PreferenceView> changePreferences(@Valid @RequestBody PreferencesRequest request) {
-        throw notBuiltYet();
+    List<PreferenceView> changePreferences(@Me CurrentUser me, @Valid @RequestBody PreferencesRequest request) {
+        return preferences.change(me, request.groups());
     }
 
-    record NotificationView(long id, NotificationLevel level, String title, String text, String ticketNo, int count, boolean read,
-            Instant updatedAt) {
+    record NotificationView(long id, @NotNull NotificationLevel level, @NotNull String title, String text, String ticketNo, int count, boolean read,
+            @NotNull Instant updatedAt) {
     }
 
     record NotificationPage(List<NotificationView> notifications, boolean hasOlder) {
@@ -66,11 +74,11 @@ public class NotificationController {
     record UnreadCount(int unread) {
     }
 
-    /** locked: always on, for critical tickets and missed deadlines. */
-    record PreferenceView(String group, String label, boolean inApp, boolean email, boolean inAppLocked, boolean emailLocked) {
+    /** locked: always on, or for email always off, because small updates go by no email. sms: only critical ones, when it is switched on. */
+    record PreferenceView(@NotNull NotificationType group, @NotNull String label, boolean inApp, boolean email, boolean inAppLocked, boolean emailLocked, boolean sms) {
     }
 
-    record PreferenceChange(@NotBlank String group, @NotNull Boolean inApp, @NotNull Boolean email) {
+    record PreferenceChange(@NotNull NotificationType group, @NotNull Boolean inApp, @NotNull Boolean email) {
     }
 
     record PreferencesRequest(@NotEmpty List<@NotNull @Valid PreferenceChange> groups) {

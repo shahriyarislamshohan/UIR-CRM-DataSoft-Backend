@@ -10,11 +10,11 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface OutboundMessageRepository extends JpaRepository<OutboundMessage, Long> {
 
-    /** For a SENDING row, next_attempt_at is the time when UIR stops waiting for the answer. */
+    /** Login codes and links first: someone waits for them. For a SENDING row, next_attempt_at is the time when UIR stops waiting for the answer. */
     @Query(nativeQuery = true, value = """
             SELECT id FROM outbound_message
             WHERE state IN ('PENDING', 'SENDING') AND next_attempt_at <= :now
-            ORDER BY next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED""")
+            ORDER BY template = 'NOTIFICATION', next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED""")
     List<Long> lockDue(Instant now);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

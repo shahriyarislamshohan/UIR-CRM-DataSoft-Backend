@@ -138,6 +138,10 @@ class DeveloperNameLeakTest extends TicketFlow {
                 WHERE (n.title LIKE '%Zubayda%' OR n.body LIKE '%Zubayda%') AND n.user_id NOT IN (:allowed)""")
                 .param("allowed", List.of(pm.getId(), developer.getId())).query(String.class).list()).isEmpty();
 
+        // Also not in an email. The recipient decides, because a person can be the backup of someone.
+        String withName = "SELECT DISTINCT recipient FROM outbound_message WHERE template = 'NOTIFICATION' AND CAST(payload AS CHAR) LIKE '%Zubayda%'";
+        assertThat(jdbc.sql(withName).query(String.class).list()).contains(pm.getEmail()).isSubsetOf(pm.getEmail(), developer.getEmail());
+
         // The test itself works only when the right people do get the name.
         String first = "/tickets/" + tickets.getFirst();
         for (Browser may : List.of(arif, logIn(person(Role.OVERALL_ADMIN, null)))) {

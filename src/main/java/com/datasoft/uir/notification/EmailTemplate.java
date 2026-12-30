@@ -5,7 +5,9 @@ public enum EmailTemplate {
     LOGIN_CODE("Your UIR login code"),
     INVITE("Welcome to UIR: set your password"),
     PASSWORD_RESET("Set a new password for UIR"),
-    ACCOUNT_LOCKED("Your UIR account is locked");
+    ACCOUNT_LOCKED("Your UIR account is locked"),
+    /** The subject is the title of the notification. */
+    NOTIFICATION(null);
 
     private final String subject;
 

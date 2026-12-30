@@ -91,7 +91,8 @@ public class OutboxJob {
             return;
         }
         EmailTemplate template = EmailTemplate.valueOf(message.getTemplate());
-        emails.send(message.getRecipient(), template.subject(), templates.process(template.file(), new Context(null, values)));
+        String subject = template.subject() == null ? (String) values.get(Outbox.SUBJECT) : template.subject();
+        emails.send(message.getRecipient(), subject, templates.process(template.file(), new Context(null, values)));
     }
 
     private void failed(OutboundMessage row, RuntimeException error) {

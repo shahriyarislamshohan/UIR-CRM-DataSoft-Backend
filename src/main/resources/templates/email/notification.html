@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head><meta charset="UTF-8"><title th:text="${subject}">UIR</title></head>
+<body style="margin:0;padding:32px 16px;background:#E9F1F6;color:#0E2233;font:16px/1.5 Figtree,Segoe UI,Arial,sans-serif">
+<div style="max-width:480px;margin:0 auto;padding:28px 30px;border-radius:20px;background:#FFFFFF">
+<p style="margin:0 0 16px;font-weight:700">Universal Issue Register</p>
+<p>Hello <span th:text="${name}">Name</span>,</p>
+<p style="font-weight:700" th:text="${subject}">New ticket: UIR-2026-00125</p>
+<p th:if="${text}" th:text="${text}">Cannot open the agent report page</p>
+<p><a th:href="${link}" style="display:inline-block;padding:12px 22px;border-radius:14px;background:#0F2F4A;color:#FFFFFF;font-weight:700;text-decoration:none">Open UIR</a></p>
+<p style="font-size:14px;color:#4A5F70">You can choose which emails you get: open UIR, then the bell, then "Change how UIR tells me".</p>
+</div>
+</body>
+</html>
