@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -143,6 +144,32 @@ class UsersTest extends FlowTest {
     }
 
     // ---- changing
+
+    @Test
+    void aLoginIsNoChangeOfThePerson() throws Exception {
+        Client client = client();
+        AppUser user = person(Role.CLIENT_SUPERVISOR, client);
+        Browser admin = logIn(person(Role.CLIENT_ADMIN, client));
+        long opened = version(user);
+        logIn(user);
+        assertThat(column(user.getId(), "last_login_at")).isNotNull();
+        admin.write(HttpMethod.PUT, "/users/" + user.getId(), change(opened, "New Name", Role.CLIENT_SUPERVISOR, null, null)).andExpect(status().isOk());
+    }
+
+    /** For example: a supervisor is turned off, and at the same moment one of the reporters is locked after wrong passwords. */
+    @Test
+    void aChangeAtTheSameMomentIsNotWrittenBack() {
+        AppUser user = person(Role.ROOT_USER, client());
+        save(data -> {
+            AppUser read = em.find(AppUser.class, user.getId());
+            CompletableFuture.runAsync(() -> jdbc.sql("UPDATE app_user SET status = 'DEACTIVATED', failed_logins = 4 WHERE id = ?").param(user.getId()).update()).join();
+            read.setDepartment("Accounts");
+            return null;
+        });
+        assertThat(column(user.getId(), "department")).isEqualTo("Accounts");
+        assertThat(column(user.getId(), "status")).isEqualTo("DEACTIVATED");
+        assertThat(column(user.getId(), "failed_logins")).isEqualTo("4");
+    }
 
     @Test
     void aPersonIsChangedAndTheHistoryKeepsOldAndNew() throws Exception {

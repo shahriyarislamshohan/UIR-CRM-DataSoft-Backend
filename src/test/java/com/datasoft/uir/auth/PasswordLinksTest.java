@@ -60,6 +60,10 @@ class PasswordLinksTest extends FlowTest {
         return jdbc.sql("SELECT status FROM app_user WHERE id = ?").param(user.getId()).query(String.class).single();
     }
 
+    private long versionOf(AppUser user) {
+        return jdbc.sql("SELECT version FROM app_user WHERE id = ?").param(user.getId()).query(Long.class).single();
+    }
+
     @Test
     void aNewPersonSetsAPasswordAndLogsIn() throws Exception {
         AppUser user = save(data -> data.user(Role.ISSUE_ANALYZER, null));
@@ -68,9 +72,12 @@ class PasswordLinksTest extends FlowTest {
         assertThat(jdbc.sql("SELECT token_hash FROM user_token WHERE user_id = ?").param(user.getId()).query(String.class).single()).isNotEqualTo(token);
         browser.get("/auth/tokens/" + token).andExpect(jsonPath("$.usable").value(true)).andExpect(jsonPath("$.purpose").value("INVITE"));
 
+        long version = versionOf(user);
         setPassword(token, PASSWORD).andExpect(status().isNoContent());
 
         assertThat(statusOf(user)).isEqualTo("ACTIVE");
+        // An administrator who has this person open can still save.
+        assertThat(versionOf(user)).isEqualTo(version);
         logIn(user).get("/auth/me").andExpect(status().isOk());
         browser.get("/auth/tokens/" + token).andExpect(jsonPath("$.usable").value(false));
         setPassword(token, NEW_PASSWORD).andExpect(status().is(422)).andExpect(jsonPath("$.code").value("LINK_EXPIRED"));

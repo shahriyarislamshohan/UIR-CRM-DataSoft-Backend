@@ -14,13 +14,17 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.Generated;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.OptimisticLock;
 import org.hibernate.generator.EventType;
 import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "app_user")
+// Only what was changed is saved. An old status, password or lock must never be written back over a newer one.
+@DynamicUpdate
 public class AppUser {
 
     @Id
@@ -51,18 +55,24 @@ public class AppUser {
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
+    // The version is only for what an administrator edits. A login, or a password set by email, must not give "someone changed this person".
+    @OptimisticLock(excluded = true)
     @Column(name = "status", nullable = false)
     private UserStatus status = UserStatus.INVITED;
 
+    @OptimisticLock(excluded = true)
     @Column(name = "password_hash", length = 255)
     private String passwordHash;
 
+    @OptimisticLock(excluded = true)
     @Column(name = "failed_logins", nullable = false)
     private int failedLogins;
 
+    @OptimisticLock(excluded = true)
     @Column(name = "locked_until")
     private Instant lockedUntil;
 
+    @OptimisticLock(excluded = true)
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
