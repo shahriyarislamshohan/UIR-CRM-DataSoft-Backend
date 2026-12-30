@@ -15,10 +15,12 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -115,8 +117,30 @@ public class ChatAccess {
         return access.reader(me);
     }
 
-    /** The people of a chat now, without those who are turned off. */
+    /** What the chats of some tickets need, loaded at once. */
+    record Known(Map<Long, List<AppUser>> developers, Map<Long, AppUser> askedPms, Set<List<Long>> analyzersOfClients) {
+    }
+
+    Known known(Collection<Ticket> tickets) {
+        List<Long> ids = tickets.stream().map(Ticket::getId).distinct().toList();
+        if (ids.isEmpty()) {
+            return new Known(Map.of(), Map.of(), Set.of());
+        }
+        Map<Long, List<AppUser>> developers = assignments.activeOf(ids).stream()
+                .collect(Collectors.groupingBy(work -> work.getTicket().getId(), Collectors.mapping(TicketAssignment::getDeveloper, Collectors.toList())));
+        Map<Long, AppUser> asked = disputes.ofTickets(ids).stream().filter(row -> row.getRecheckPm() != null).collect(Collectors.toMap(row -> row.getTicket().getId(), TicketDispute::getRecheckPm));
+        Set<List<Long>> links = em.createQuery("SELECT a.id.clientId, a.id.analyzerId FROM ClientAnalyzer a WHERE a.id.clientId IN :clients", Object[].class)
+                .setParameter("clients", tickets.stream().map(ticket -> ticket.getClient().getId()).distinct().toList()).getResultList().stream()
+                .map(row -> List.of((Long) row[0], (Long) row[1])).collect(Collectors.toSet());
+        return new Known(developers, asked, links);
+    }
+
     List<AppUser> people(Ticket ticket, ChatChannel channel) {
+        return people(ticket, channel, known(List.of(ticket)));
+    }
+
+    /** The people of a chat now, without those who are turned off. */
+    List<AppUser> people(Ticket ticket, ChatChannel channel, Known known) {
         List<AppUser> all = new ArrayList<>();
         switch (channel) {
             case REPORTER_SUPERVISOR -> {
@@ -134,16 +158,16 @@ public class ChatAccess {
             case ANALYZER_PM -> {
                 all.add(ticket.getAnalyzer());
                 all.add(ticket.getPm());
-                all.add(disputes.ofTicket(ticket.getId()).map(TicketDispute::getRecheckPm).orElse(null));
+                all.add(known.askedPms().get(ticket.getId()));
             }
             case PM_DEVELOPER -> {
                 all.add(ticket.getPm());
-                assignments.active(ticket.getId()).stream().map(TicketAssignment::getDeveloper).forEach(all::add);
+                all.addAll(known.developers().getOrDefault(ticket.getId(), List.of()));
             }
         }
         Map<Long, AppUser> people = new LinkedHashMap<>();
         // An Analyzer who does not work for this client any more can still have the ticket, but cannot open it.
-        all.stream().filter(user -> user != null && user.getStatus() != UserStatus.DEACTIVATED && (user.getRole() != Role.ISSUE_ANALYZER || access.canSee(user, ticket)))
+        all.stream().filter(user -> user != null && user.getStatus() != UserStatus.DEACTIVATED && (user.getRole() != Role.ISSUE_ANALYZER || known.analyzersOfClients().contains(List.of(ticket.getClient().getId(), user.getId()))))
                 .forEach(user -> people.putIfAbsent(user.getId(), user));
         return List.copyOf(people.values());
     }

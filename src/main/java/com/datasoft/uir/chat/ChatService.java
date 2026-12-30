@@ -99,14 +99,28 @@ public class ChatService {
             return new PageResponse<>(List.of(), paging.page(), paging.size(), 0);
         }
         String from = " FROM ChatMessage m JOIN m.ticket t WHERE m.id = (SELECT MAX(x.id) FROM ChatMessage x WHERE x.ticket.id = t.id AND x.channel = m.channel) AND " + where;
-        TypedQuery<ChatMessage> query = em.createQuery("SELECT m" + from + " ORDER BY m.id DESC", ChatMessage.class);
+        TypedQuery<ChatMessage> query = em.createQuery("SELECT m" + from.replace("FROM ChatMessage m JOIN m.ticket t", "FROM ChatMessage m JOIN FETCH m.sender JOIN FETCH m.ticket t") + " ORDER BY m.id DESC", ChatMessage.class);
         TypedQuery<Long> count = em.createQuery("SELECT COUNT(m)" + from, Long.class);
         access.setValues(query, reader);
         access.setValues(count, reader);
         List<ChatMessage> last = query.setFirstResult(paging.page() * paging.size()).setMaxResults(paging.size()).getResultList();
         Map<String, Integer> unread = unread(reader, last.stream().map(message -> message.getTicket().getId()).toList());
-        return new PageResponse<>(last.stream().map(message -> row(message.getTicket(), message.getChannel(), message, reader, unread)).toList(), paging.page(), paging.size(),
+        ChatAccess.Known known = access.known(last.stream().map(ChatMessage::getTicket).toList());
+        return new PageResponse<>(last.stream().map(message -> row(message.getTicket(), message.getChannel(), message, reader, unread, known)).toList(), paging.page(), paging.size(),
                 count.getSingleResult());
+    }
+
+    /** Chats with at least one new message. */
+    @Transactional(readOnly = true)
+    public long unreadChats(Reader reader) {
+        String where = access.whereMessage(reader).orElse(null);
+        if (where == null) {
+            return 0;
+        }
+        TypedQuery<Object[]> query = em.createQuery("SELECT DISTINCT t.id, m.channel FROM ChatMessage m JOIN m.ticket t LEFT JOIN ChatReadState r ON r.id.ticketId = t.id AND r.id.channel = m.channel "
+                + "AND r.id.userId = :me WHERE m.sender.id <> :me AND m.id > COALESCE(r.lastReadMessageId, 0) AND " + where, Object[].class).setParameter("me", reader.me().id());
+        access.setValues(query, reader);
+        return query.getResultList().size();
     }
 
     /** All chats of one ticket that this person is in, also without a message, when there is somebody to write to. */
@@ -120,15 +134,15 @@ public class ChatService {
             if (access.isIn(reader, ticket, channel)) {
                 ChatMessage last = messages.newest(ticket.getId(), channel, 1).stream().findFirst().orElse(null);
                 if (last != null || canWrite(ticket, channel, reader)) {
-                    rows.add(row(ticket, channel, last, reader, unread));
+                    rows.add(row(ticket, channel, last, reader, unread, access.known(List.of(ticket))));
                 }
             }
         }
         return rows;
     }
 
-    private ChatRow row(Ticket ticket, ChatChannel channel, ChatMessage last, Reader reader, Map<String, Integer> unread) {
-        Others others = others(ticket, channel, reader);
+    private ChatRow row(Ticket ticket, ChatChannel channel, ChatMessage last, Reader reader, Map<String, Integer> unread, ChatAccess.Known known) {
+        Others others = others(ticket, channel, reader, known);
         String text = last == null ? null : last.getBody().isEmpty() ? "Sent a file" : last.getBody().length() > SHOWN ? last.getBody().substring(0, SHOWN) : last.getBody();
         return new ChatRow(ticket.getTicketNo(), ticket.getTitle(), channel, others.name(), others.role(), text, last != null && last.getSender().getId() == reader.me().id(),
                 last == null ? null : last.getCreatedAt(), unread.getOrDefault(ticket.getId() + ":" + channel, 0));
@@ -151,8 +165,8 @@ public class ChatService {
     private record Others(String name, String role, List<String> names) {
     }
 
-    private Others others(Ticket ticket, ChatChannel channel, Reader reader) {
-        List<AppUser> people = access.people(ticket, channel).stream().filter(user -> !reader.is(user)).toList();
+    private Others others(Ticket ticket, ChatChannel channel, Reader reader, ChatAccess.Known known) {
+        List<AppUser> people = access.people(ticket, channel, known).stream().filter(user -> !reader.is(user)).toList();
         List<String> names = people.stream().map(user -> ChatAccess.name(user, channel, reader)).distinct().toList();
         // Developers talk with the PM. The others are not interesting for them.
         List<AppUser> shown = reader.role() == Role.DEVELOPER ? people.stream().filter(user -> user.getRole() == Role.PROJECT_MANAGER).toList() : people;
@@ -174,7 +188,7 @@ public class ChatService {
         List<ChatMessage> shown = found.stream().limit(PAGE).toList().reversed();
         Map<Long, List<FileView>> attached = shown.isEmpty() ? Map.of() : attachments.ofMessages(shown.stream().map(ChatMessage::getId).toList()).stream()
                 .collect(Collectors.groupingBy(file -> file.getMessage().getId(), Collectors.mapping(FileService::view, Collectors.toList())));
-        Others others = others(ticket, channel, reader);
+        Others others = others(ticket, channel, reader, access.known(List.of(ticket)));
         boolean closed = ticket.getStatus() == TicketStatus.CLOSED;
         return new MessagePage(shown.stream().map(message -> view(message, attached.getOrDefault(message.getId(), List.of()), reader, closed)).toList(), found.size() > PAGE,
                 canWrite(ticket, channel, reader), closed, others.name(), others.role(), others.names());

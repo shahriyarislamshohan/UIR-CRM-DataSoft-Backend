@@ -62,6 +62,11 @@ public class SecurityConfig {
                                 "/api/v1/tickets/{ticketNo}/dispute/recheck", "/api/v1/tickets/{ticketNo}/dispute/proposal",
                                 "/api/v1/tickets/{ticketNo}/dispute/proposal/confirm",
                                 "/api/v1/files").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/reports/summary", "/api/v1/reports/summary/export").hasAuthority("REPORT_VIEW")
+                        // ReportService and SystemHistory check the role too, because they have names of developers.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/reports/developers").hasAuthority("REPORT_DEVELOPER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/audit-log").hasAuthority("AUDIT_VIEW")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/dashboard", "/api/v1/ticket-filters").authenticated()
                         // Who is in which chat is decided in ChatAccess. OnlyListening guards the live connection.
                         .requestMatchers(HttpMethod.GET, "/api/v1/chats", "/api/v1/tickets/{ticketNo}/chats", "/api/v1/tickets/{ticketNo}/chats/{channel}/messages", "/ws").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/tickets/{ticketNo}/chats/{channel}/messages", "/api/v1/tickets/{ticketNo}/chats/{channel}/read").authenticated()

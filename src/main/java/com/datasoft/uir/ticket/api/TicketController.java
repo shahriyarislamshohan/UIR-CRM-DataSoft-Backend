@@ -112,9 +112,17 @@ public class TicketController {
             @RequestParam(required = false) LocalDate to,
             @RequestParam(required = false) Boolean late,
             @RequestParam(required = false) Boolean general,
+            @RequestParam(required = false) TicketGroup group,
             @RequestParam(required = false) TicketSort sort,
+            @RequestParam(defaultValue = "false") boolean turned,
             @Valid @ParameterObject PageQuery paging) {
-        return reads.list(me, new TicketFilter(q, status, priority, productId, clientId, from, to, late, general), sort, paging);
+        return reads.list(me, new TicketFilter(q, status, priority, productId, clientId, from, to, late, general, group), sort, turned, paging);
+    }
+
+    /** What the filters above the list can offer. */
+    @GetMapping("/ticket-filters")
+    TicketFilters ticketFilters(@Me CurrentUser me) {
+        return reads.filters(me);
     }
 
     @GetMapping("/tickets/{ticketNo}")
@@ -201,7 +209,10 @@ public class TicketController {
         OLDEST,
         DEADLINE,
         PRIORITY,
-        UPDATED
+        UPDATED,
+        TITLE,
+        CLIENT,
+        STATUS
     }
 
     /** All fields may be empty: a draft is not finished yet. */
@@ -217,7 +228,17 @@ public class TicketController {
     }
 
     record TicketFilter(String q, List<TicketStatus> status, List<Priority> priority, Long productId, Long clientId, LocalDate from, LocalDate to,
-            Boolean late, Boolean general) {
+            Boolean late, Boolean general, TicketGroup group) {
+    }
+
+    /** A product belongs to one company, so the same name can be there more than once. */
+    record FilterProduct(long id, @NotNull String name, long clientId) {
+    }
+
+    record FilterClient(long id, @NotNull String name) {
+    }
+
+    record TicketFilters(List<FilterProduct> products, List<FilterClient> clients) {
     }
 
     /** isBackup: stands in for the supervisor during leave days. */

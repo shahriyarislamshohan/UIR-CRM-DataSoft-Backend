@@ -1,13 +1,9 @@
 package com.datasoft.uir.user;
 
-import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
-
 import com.datasoft.uir.auth.CurrentUser;
 import com.datasoft.uir.auth.Me;
 import com.datasoft.uir.common.error.ApiException;
 import com.datasoft.uir.common.error.ErrorCode;
-import com.datasoft.uir.common.paging.PageQuery;
-import com.datasoft.uir.common.paging.PageResponse;
 import com.datasoft.uir.common.settings.SettingsAdmin;
 import com.datasoft.uir.deadline.DeadlineRules;
 import com.datasoft.uir.deadline.DeadlineRules.Day;
@@ -21,19 +17,16 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.DayOfWeek;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** UC6 and UC26. The audit log comes in phase 11. */
@@ -128,16 +121,6 @@ public class AdminController {
         return settings();
     }
 
-    @GetMapping("/admin/audit-log")
-    PageResponse<AuditLogRow> auditLog(
-            @RequestParam(required = false) Long actorId,
-            @RequestParam(required = false) String entityType,
-            @RequestParam(required = false) LocalDate from,
-            @RequestParam(required = false) LocalDate to,
-            @Valid @ParameterObject PageQuery paging) {
-        throw notBuiltYet();
-    }
-
     record PermissionRow(@NotNull String code, @NotNull String label, List<PermissionCell> roles) {
     }
 
@@ -181,9 +164,5 @@ public class AdminController {
     }
 
     record SettingsRequest(@NotEmpty List<@NotNull @Valid SettingChange> settings) {
-    }
-
-    record AuditLogRow(long id, Instant createdAt, String actorName, Role actorRole, String clientName, String action, String entityType,
-            String entityId, Map<String, Object> detail) {
     }
 }

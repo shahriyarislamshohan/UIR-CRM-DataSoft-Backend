@@ -25,6 +25,8 @@ import com.datasoft.uir.ticket.api.TicketController.BoardCard;
 import com.datasoft.uir.ticket.api.TicketController.DatasoftPreview;
 import com.datasoft.uir.ticket.api.TicketController.DeadlineChoice;
 import com.datasoft.uir.ticket.api.TicketController.DeadlineSuggestion;
+import com.datasoft.uir.ticket.api.TicketController.FilterClient;
+import com.datasoft.uir.ticket.api.TicketController.FilterProduct;
 import com.datasoft.uir.ticket.api.TicketController.HistoryLine;
 import com.datasoft.uir.ticket.api.TicketController.MyWork;
 import com.datasoft.uir.ticket.api.TicketController.NewTicketForm;
@@ -36,6 +38,7 @@ import com.datasoft.uir.ticket.api.TicketController.SimilarTicket;
 import com.datasoft.uir.ticket.api.TicketController.StepState;
 import com.datasoft.uir.ticket.api.TicketController.TicketChoices;
 import com.datasoft.uir.ticket.api.TicketController.TicketFilter;
+import com.datasoft.uir.ticket.api.TicketController.TicketFilters;
 import com.datasoft.uir.ticket.api.TicketController.TicketSort;
 import com.datasoft.uir.ticket.api.TicketController.TrackingStep;
 import com.datasoft.uir.ticket.api.TicketController.TrackingView;
@@ -55,13 +58,16 @@ import com.datasoft.uir.user.Backups;
 import com.datasoft.uir.user.Role;
 import com.datasoft.uir.user.UserStatus;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.Parameter;
 import jakarta.persistence.TypedQuery;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -82,8 +88,6 @@ import org.springframework.transaction.annotation.Transactional;
 class TicketReads {
 
     private static final int SHOWN_UPDATES = 50;
-    private static final String LATE =
-            "EXISTS (SELECT 1 FROM TicketDeadline l WHERE l.ticket.id = t.id AND l.state = 'ACTIVE' AND l.dueAt < COALESCE(l.pausedAt, :now))";
 
     private final TicketAccess access;
     private final TicketViewMapper mapper;
@@ -140,9 +144,8 @@ class TicketReads {
 
     // ---- list (UC24)
 
-    PageResponse<TicketRow> list(CurrentUser me, TicketFilter filter, TicketSort sort, PageQuery paging) {
+    PageResponse<TicketRow> list(CurrentUser me, TicketFilter filter, TicketSort sort, boolean turned, PageQuery paging) {
         Reader reader = access.reader(me);
-        Instant now = clock.instant();
         StringBuilder where = new StringBuilder(" WHERE " + TicketAccess.where(reader));
         Map<String, Object> values = new HashMap<>();
         if (filter.q() != null && !filter.q().isBlank()) {
@@ -174,39 +177,95 @@ class TicketReads {
             values.put("to", filter.to().plusDays(1).atStartOfDay(settings.zone()).toInstant());
         }
         if (filter.late() != null) {
-            where.append(filter.late() ? " AND " : " AND NOT ")
-                    .append(LATE);
+            where.append(filter.late() ? " AND " : " AND NOT ").append(TicketGroup.LATE.condition());
         }
         if (filter.general() != null) {
             where.append(filter.general() ? " AND t.route = 'DATASOFT_GENERAL'" : " AND t.route <> 'DATASOFT_GENERAL'");
         }
-        TypedQuery<Ticket> query = em.createQuery("SELECT t FROM Ticket t JOIN FETCH t.client JOIN FETCH t.clientProduct JOIN FETCH t.reporter "
-                + "JOIN FETCH t.supervisor LEFT JOIN FETCH t.internalSolver LEFT JOIN FETCH t.analyzer LEFT JOIN FETCH t.pm LEFT JOIN FETCH t.generalAdmin"
-                + where + order(sort), Ticket.class);
-        TypedQuery<Long> count = em.createQuery("SELECT COUNT(t) FROM Ticket t" + where, Long.class);
-        for (TypedQuery<?> each : List.of(query, count)) {
-            TicketAccess.setValues(each, reader);
-            values.forEach(each::setParameter);
-            if (each.getParameters().stream().anyMatch(parameter -> "now".equals(parameter.getName()))) {
-                each.setParameter("now", now);
-            }
+        if (filter.group() != null) {
+            where.append(" AND ").append(filter.group().condition());
         }
-        List<Ticket> page = query.setFirstResult(paging.page() * paging.size()).setMaxResults(paging.size()).getResultList();
-        return new PageResponse<>(rows(page, reader, now), paging.page(), paging.size(), count.getSingleResult());
+        List<Ticket> page = tickets(reader, where + order(sort, turned), values, paging.page() * paging.size(), paging.size());
+        TypedQuery<Long> count = em.createQuery("SELECT COUNT(t) FROM Ticket t" + where, Long.class);
+        fill(count, reader, values);
+        return new PageResponse<>(rows(page, reader, clock.instant()), paging.page(), paging.size(), count.getSingleResult());
     }
 
-    /** Only these texts ever get into the query. */
-    private static String order(TicketSort sort) {
-        String urgent = "CASE COALESCE(t.priority, t.reportedUrgency) WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'NORMAL' THEN 2 ELSE 3 END";
+    /** First only the numbers: sorting whole tickets with their long texts would take too long. */
+    private List<Ticket> tickets(Reader reader, String whereAndOrder, Map<String, Object> values, int first, int most) {
+        TypedQuery<Long> found = em.createQuery("SELECT t.id FROM Ticket t" + whereAndOrder, Long.class);
+        fill(found, reader, values);
+        List<Long> ids = found.setFirstResult(first).setMaxResults(most).getResultList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        TypedQuery<Ticket> query = em.createQuery("SELECT t FROM Ticket t JOIN FETCH t.client JOIN FETCH t.clientProduct JOIN FETCH t.reporter "
+                + "JOIN FETCH t.supervisor LEFT JOIN FETCH t.internalSolver LEFT JOIN FETCH t.analyzer LEFT JOIN FETCH t.pm LEFT JOIN FETCH t.generalAdmin WHERE t.id IN :ids", Ticket.class);
+        Map<Long, Ticket> tickets = query.setParameter("ids", ids).getResultList().stream().collect(Collectors.toMap(Ticket::getId, Function.identity()));
+        return ids.stream().map(tickets::get).toList();
+    }
+
+    /** Gives every parameter of the text its value. */
+    private void fill(TypedQuery<?> query, Reader reader, Map<String, Object> values) {
+        values.forEach(query::setParameter);
+        Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, settings.zone());
+        Map<String, Object> known = Map.of("acting", reader.actingIds(), "myClient", reader.me().clientId() == null ? 0L : reader.me().clientId(), "now", now,
+                "dayStart", today.atStartOfDay(settings.zone()).toInstant(), "dayEnd", today.plusDays(1).atStartOfDay(settings.zone()).toInstant());
+        query.getParameters().stream().map(Parameter::getName).filter(known::containsKey).forEach(name -> query.setParameter(name, known.get(name)));
+    }
+
+    /** The numbers of a dashboard, all with one look at the tickets. */
+    Map<TicketGroup, Long> count(Reader reader, List<TicketGroup> groups) {
+        Map<TicketGroup, Long> found = new EnumMap<>(TicketGroup.class);
+        if (groups.isEmpty()) {
+            return found;
+        }
+        String sums = groups.stream().map(group -> "SUM(CASE WHEN " + group.condition() + " THEN 1 ELSE 0 END)").collect(Collectors.joining(", "));
+        TypedQuery<Object[]> query = em.createQuery("SELECT COUNT(t), " + sums + " FROM Ticket t WHERE " + TicketGroup.NOT_OVER + " AND " + TicketAccess.where(reader), Object[].class);
+        fill(query, reader, Map.of());
+        Object[] row = query.getSingleResult();
+        for (int i = 0; i < groups.size(); i++) {
+            found.put(groups.get(i), row[i + 1] == null ? 0 : ((Number) row[i + 1]).longValue());
+        }
+        return found;
+    }
+
+    List<TicketRow> first(Reader reader, TicketGroup group, int most) {
+        String where = " WHERE " + TicketGroup.NOT_OVER + " AND " + TicketAccess.where(reader) + " AND " + group.condition();
+        return rows(tickets(reader, where + order(TicketSort.PRIORITY, false), Map.of(), 0, most), reader, clock.instant());
+    }
+
+    /** Products and companies that this person really has tickets of. Nobody learns the names of others. */
+    TicketFilters filters(CurrentUser me) {
+        Reader reader = access.reader(me);
+        TypedQuery<Object[]> query = em.createQuery("SELECT p.id, p.name, c.id, c.name FROM ClientProduct p JOIN p.client c WHERE EXISTS (SELECT 1 FROM Ticket t WHERE t.clientProduct.id = p.id AND "
+                + TicketAccess.where(reader) + ") ORDER BY c.name, p.name, p.id", Object[].class);
+        fill(query, reader, Map.of());
+        List<Object[]> rows = query.getResultList();
+        Map<Long, String> clients = new LinkedHashMap<>();
+        rows.forEach(row -> clients.put((Long) row[2], (String) row[3]));
+        return new TicketFilters(rows.stream().map(row -> new FilterProduct((Long) row[0], (String) row[1], (Long) row[2])).toList(),
+                clients.entrySet().stream().map(client -> new FilterClient(client.getKey(), client.getValue())).toList());
+    }
+
+    /** Only these texts ever get into the query. turned: the other way round. */
+    private static String order(TicketSort sort, boolean turned) {
+        String priority = "CASE COALESCE(t.priority, t.reportedUrgency) WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'NORMAL' THEN 2 ELSE 3 END";
         // What is done comes last, or old closed tickets would hide the new ones.
         String open = "CASE t.status WHEN 'CLOSED' THEN 2 WHEN 'SOLVED' THEN 1 ELSE 0 END, ";
+        String way = turned ? " DESC" : "";
         return " ORDER BY " + switch (sort == null ? TicketSort.NEWEST : sort) {
             case NEWEST -> "t.id DESC";
             case OLDEST -> "t.id";
-            case DEADLINE -> open + "CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt, t.id";
+            case DEADLINE -> open + "CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt" + way + ", t.id";
             // Late tickets stay on top (UC20).
-            case PRIORITY -> open + "CASE WHEN " + LATE + " THEN 0 ELSE 1 END, " + urgent + ", t.id";
+            case PRIORITY -> open + (turned ? "" : "CASE WHEN " + TicketGroup.LATE.condition() + " THEN 0 ELSE 1 END, ") + priority + way + ", t.id";
             case UPDATED -> "t.updatedAt DESC, t.id DESC";
+            case TITLE -> "t.title" + way + ", t.id";
+            case CLIENT -> "t.client.name" + way + ", t.id";
+            case STATUS -> "CASE t.status WHEN 'NEW' THEN 0 WHEN 'IN_REVIEW' THEN 1 WHEN 'WITH_INTERNAL_SOLVER' THEN 2 WHEN 'WITH_DATASOFT' THEN 3 WHEN 'RETURNED' THEN 4 WHEN 'PLANNED' THEN 5 "
+                    + "WHEN 'IN_PROGRESS' THEN 6 WHEN 'ON_HOLD' THEN 7 WHEN 'WAITING_FOR_CLIENT' THEN 8 WHEN 'SOLVED' THEN 9 ELSE 10 END" + way + ", t.id";
         };
     }
 
@@ -226,8 +285,12 @@ class TicketReads {
                     ticket.getPriority() == null ? ticket.getReportedUrgency() : ticket.getPriority(), ticket.getPriority() != null, ticket.getDueAt(),
                     deadline != null && deadline.getPausedAt() != null, deadline != null && DeadlineService.lateAt(deadline, now),
                     deadline != null && DeadlineService.nearAt(deadline, now), People.withNow(ticket, asked.contains(ticket.getId()), adminsDecide.contains(ticket.getId()), reader),
-                    ticket.getSubmittedAt(), ticket.getUpdatedAt(), ticket.getVersion());
+                    ticket.getSubmittedAt(), finishedAt(ticket), ticket.getUpdatedAt(), ticket.getVersion());
         }).toList();
+    }
+
+    private static Instant finishedAt(Ticket ticket) {
+        return ticket.getStatus() == TicketStatus.CLOSED ? ticket.getClosedAt() : ticket.getStatus() == TicketStatus.SOLVED ? ticket.getSolvedAt() : null;
     }
 
     // ---- history and tracking

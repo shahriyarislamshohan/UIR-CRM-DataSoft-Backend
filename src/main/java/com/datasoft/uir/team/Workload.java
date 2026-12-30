@@ -9,7 +9,11 @@ import com.datasoft.uir.user.Role;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,6 +59,14 @@ public class Workload {
     /** The developers to choose from: the team, and those who work on this ticket already. The caller checks who may read it. */
     public List<DeveloperWorkload> forTicket(Long teamId, long ticketId) {
         return read(teamId == null ? 0 : teamId, ticketId);
+    }
+
+    /** Everyone in the teams of this PM, once. */
+    public List<DeveloperWorkload> ofPm(Collection<Long> pmIds) {
+        List<Long> teams = jdbc.sql("SELECT id FROM project_team WHERE active AND pm_id IN (:pms) ORDER BY id").param("pms", pmIds).query(Long.class).list();
+        Map<Long, DeveloperWorkload> all = new LinkedHashMap<>();
+        teams.forEach(team -> read(team, 0).forEach(row -> all.putIfAbsent(row.developerId(), row)));
+        return all.values().stream().sorted(Comparator.comparing(DeveloperWorkload::openTickets).reversed().thenComparing(DeveloperWorkload::fullName)).toList();
     }
 
     private List<DeveloperWorkload> read(long teamId, long ticketId) {

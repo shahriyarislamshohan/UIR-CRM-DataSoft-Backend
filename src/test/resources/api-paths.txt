@@ -29,6 +29,7 @@ GET /teams/{id}
 GET /teams/{id}/workload
 GET /ticket-drafts
 GET /ticket-drafts/{id}
+GET /ticket-filters
 GET /ticket-form
 GET /tickets
 GET /tickets/similar

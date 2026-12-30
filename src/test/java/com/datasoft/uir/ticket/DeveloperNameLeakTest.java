@@ -3,6 +3,7 @@ package com.datasoft.uir.ticket;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.datasoft.uir.report.ReportText;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.Role;
 import java.nio.charset.StandardCharsets;
@@ -112,6 +113,8 @@ class DeveloperNameLeakTest extends TicketFlow {
             paths.add("/tickets/" + ticketNo + "/history?size=100");
             paths.add("/tickets/" + ticketNo + "/deadline-suggestion?priority=HIGH");
         }
+        String period = "?from=2026-12-01&to=2026-12-31";
+        paths.addAll(List.of("/reports/summary" + period, "/reports/developers" + period, "/tickets?sort=STATUS", "/tickets?group=OPEN", "/admin/audit-log?kind=TICKET"));
         paths.add("/tickets/similar?productId=" + product.getId() + "&text=Problem");
         assertThat(paths).hasSizeGreaterThan(60);
 
@@ -130,6 +133,17 @@ class DeveloperNameLeakTest extends TicketFlow {
             }
         }).toList());
         assertThat(leaks).isEmpty();
+
+        // The files are packed, so they are opened first.
+        for (Map.Entry<String, Browser> one : others.entrySet()) {
+            for (String format : List.of("xlsx", "pdf")) {
+                MockHttpServletResponse report = one.getValue().get("/reports/summary/export" + period + "&format=" + format).andReturn().getResponse();
+                assertThat(report.getStatus() == 200 ? ReportText.read(format, report.getContentAsByteArray()) : "").as(one.getKey() + " " + format).doesNotContain("Zubayda", "Qursholi");
+            }
+        }
+        for (String format : List.of("xlsx", "pdf")) {
+            assertThat(ReportText.read(format, arif.get("/reports/summary/export" + period + "&format=" + format).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray())).contains(NAME);
+        }
         assertThat(good.get()).as("answers that were really read").isGreaterThan(150);
 
         // Also not in what is sent to them.
