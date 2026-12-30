@@ -44,3 +44,9 @@ function Invoke-UirSql([string]$Sql, [string[]]$Login) {
     $Sql | & "$MysqlBin\mysql.exe" @Login --protocol=TCP --batch --skip-column-names
     if ($LASTEXITCODE -ne 0) { throw 'MySQL refused the command. See the message above.' }
 }
+
+function Test-UirLogin([string[]]$Login) {
+    $ErrorActionPreference = 'SilentlyContinue'
+    & "$MysqlBin\mysql.exe" @Login --protocol=TCP -e 'SELECT 1' 2>$null | Out-Null
+    return $LASTEXITCODE -eq 0
+}

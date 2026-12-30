@@ -11,6 +11,9 @@ function New-Secret {
 }
 
 if (-not (Test-Path "$Root\.env")) {
+    if (Test-Path "$DataDir\mysql") {
+        throw "The database already exists in $DataDir, but .env with its passwords is missing. Put .env back. Nothing was changed."
+    }
     $lines = [IO.File]::ReadAllLines("$Root\.env.example") | ForEach-Object {
         if ($_.EndsWith('=<random>')) { $_.Replace('<random>', (New-Secret)) } else { $_ }
     }
@@ -45,18 +48,25 @@ default-time-zone=+00:00
 log_bin_trust_function_creators=1
 "@, $Utf8)
 
-$new = -not (Test-Path "$DataDir\mysql")
-if ($new) {
+if (-not (Test-Path "$DataDir\mysql")) {
     'Making the data folder. This takes a moment.'
     $init = Start-Process "$MysqlBin\mysqld.exe" -ArgumentList "--defaults-file=`"$MyIni`" --initialize-insecure" -WindowStyle Hidden -PassThru -Wait
     if ($init.ExitCode -ne 0) { throw "MySQL could not make the data folder. Look in $Tools\logs\mysql.log." }
 }
 & "$PSScriptRoot\start-db.ps1"
 
-if ($new) {
-    Invoke-UirSql "ALTER USER 'root'@'localhost' IDENTIFIED BY '$($s.DB_ROOT_PASSWORD)';" @('--no-defaults', '--host=127.0.0.1', "--port=$($s.DB_PORT)", '--user=root')
+# Test the login first, so a setup that stopped half way can go on, and a good root.cnf is never overwritten by a wrong one.
+$newCnf = "$RootCnf.new"
+[IO.File]::WriteAllText($newCnf, "[client]`nhost=127.0.0.1`nport=$($s.DB_PORT)`nuser=root`npassword=$($s.DB_ROOT_PASSWORD)`n", $Utf8)
+$empty = @('--no-defaults', '--host=127.0.0.1', "--port=$($s.DB_PORT)", '--user=root')
+if (-not (Test-UirLogin @("--defaults-file=$newCnf"))) {
+    if (-not (Test-UirLogin $empty)) {
+        Remove-Item $newCnf
+        throw 'The root password in .env does not work. Put the right .env back. Nothing was changed.'
+    }
+    Invoke-UirSql "ALTER USER 'root'@'localhost' IDENTIFIED BY '$($s.DB_ROOT_PASSWORD)';" $empty
 }
-[IO.File]::WriteAllText($RootCnf, "[client]`nhost=127.0.0.1`nport=$($s.DB_PORT)`nuser=root`npassword=$($s.DB_ROOT_PASSWORD)`n", $Utf8)
+Move-Item -Force $newCnf $RootCnf
 
 $version = Invoke-UirSql @"
 CREATE DATABASE IF NOT EXISTS $($s.DB_NAME)      CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;

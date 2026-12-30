@@ -16,6 +16,9 @@ spring:
     hibernate.ddl-auto: validate
     properties:
       hibernate.jdbc.time_zone: UTC
+  web.error:
+    include-stacktrace: never
+    include-message: never
   session:
     timeout: 30m
     jdbc.initialize-schema: never
@@ -31,11 +34,8 @@ server:
   address: 127.0.0.1
   port: ${BACKEND_PORT}
   # Only the Express server on this computer may tell the real address of the user.
-  forward-headers-strategy: native
+  request.header.forwarded.strategy: web-server
   tomcat.remoteip.internal-proxies: "127\\.0\\.0\\.1|0:0:0:0:0:0:0:1|::1"
-  error:
-    include-stacktrace: never
-    include-message: never
   servlet.session.cookie:
     name: UIR_SESSION
     http-only: true

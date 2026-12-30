@@ -15,6 +15,8 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         return http
                 .csrf(csrf -> csrf.spa())
+                // Without this, every refused request saves a session row in the database.
+                .requestCache(cache -> cache.disable())
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, "/api/actuator/health").permitAll()
                         .anyRequest().denyAll())
