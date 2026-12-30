@@ -2,8 +2,11 @@ package com.datasoft.uir.team;
 
 import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
 
+import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.auth.Me;
 import com.datasoft.uir.common.paging.PageQuery;
 import com.datasoft.uir.common.paging.PageResponse;
+import com.datasoft.uir.user.UserStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -19,29 +22,35 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** UC5 and UC14. Built in phases 3 and 6. */
+/** UC5 and UC14. The workload comes in phase 6. */
 @RestController
 @RequestMapping("/api/v1")
 public class TeamController {
 
+    private final TeamAdmin admin;
+
+    public TeamController(TeamAdmin admin) {
+        this.admin = admin;
+    }
+
     @GetMapping("/teams")
     PageResponse<TeamView> teams(@RequestParam(required = false) Long clientId, @Valid @ParameterObject PageQuery paging) {
-        throw notBuiltYet();
+        return admin.list(clientId, paging);
     }
 
     @PostMapping("/teams")
-    TeamView addTeam(@Valid @RequestBody TeamRequest request) {
-        throw notBuiltYet();
+    TeamView addTeam(@Me CurrentUser me, @Valid @RequestBody TeamRequest request) {
+        return admin.add(me, request);
     }
 
     @GetMapping("/teams/{id}")
     TeamView team(@PathVariable long id) {
-        throw notBuiltYet();
+        return admin.get(id);
     }
 
     @PutMapping("/teams/{id}")
-    TeamView changeTeam(@PathVariable long id, @Valid @RequestBody TeamRequest request) {
-        throw notBuiltYet();
+    TeamView changeTeam(@Me CurrentUser me, @PathVariable long id, @Valid @RequestBody TeamRequest request) {
+        return admin.change(me, id, request);
     }
 
     @GetMapping("/teams/{id}/workload")
@@ -49,17 +58,20 @@ public class TeamController {
         throw notBuiltYet();
     }
 
-    record Person(long id, String fullName) {
+    /** worksFor has the client companies of a developer. */
+    record TeamPerson(long id, @NotNull String fullName, @NotNull UserStatus status, String backupName, List<String> worksFor) {
     }
 
-    record TeamView(long id, String name, long clientId, String clientName, Person pm, List<Person> developers, List<TeamProductView> products,
-            boolean active) {
+    /** analyzer is the main Analyzer of the client. pm is null without a PM, or when the PM is turned off. */
+    record TeamView(long id, @NotNull String name, long clientId, @NotNull String clientName, TeamPerson analyzer, TeamPerson pm, List<TeamPerson> developers,
+            List<TeamProductView> products, boolean active) {
     }
 
-    record TeamProductView(long clientProductId, String name) {
+    record TeamProductView(long clientProductId, @NotNull String name) {
     }
 
-    record TeamRequest(@NotNull Long clientId, @NotBlank @Size(max = 120) String name, Long pmId, @NotNull List<@NotNull Long> developerIds,
+    /** With analyzerId, this person becomes the main Analyzer of the client. */
+    record TeamRequest(@NotNull Long clientId, @NotBlank @Size(max = 120) String name, Long analyzerId, Long pmId, @NotNull List<@NotNull Long> developerIds,
             @NotNull List<@NotNull Long> clientProductIds, @NotNull Boolean active) {
     }
 

@@ -48,6 +48,19 @@ public class SecurityConfig {
                                 "/api/v1/auth/forgot-password", "/api/v1/auth/tokens/{token}/password", "/api/v1/auth/tokens/{token}/renew").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/{id}/backup", "/api/v1/users/{id}/leave").authenticated()
+                        .requestMatchers("/api/v1/users", "/api/v1/users/{id}", "/api/v1/users/{id}/resend-invite",
+                                "/api/v1/users/{id}/deactivation-check", "/api/v1/users/{id}/deactivate", "/api/v1/users/{id}/activate",
+                                "/api/v1/users/import", "/api/v1/users/import/template")
+                        .hasAnyAuthority("CLIENT_MEMBER_MANAGE", "DATASOFT_MEMBER_MANAGE")
+                        // The Datasoft Administrator reads clients and their products to build the teams.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/clients", "/api/v1/clients/{id}/readiness", "/api/v1/clients/{id}/products",
+                                "/api/v1/clients/{id}/logo").hasAnyAuthority("CLIENT_MANAGE", "DATASOFT_MEMBER_MANAGE")
+                        .requestMatchers("/api/v1/teams", "/api/v1/teams/{id}", "/api/v1/clients/{id}/analyzers").hasAuthority("DATASOFT_MEMBER_MANAGE")
+                        .requestMatchers("/api/v1/clients", "/api/v1/clients/{id}", "/api/v1/clients/{id}/first-admin", "/api/v1/clients/{id}/logo",
+                                "/api/v1/clients/{id}/products", "/api/v1/products").hasAuthority("CLIENT_MANAGE")
+                        .requestMatchers("/api/v1/admin/role-permissions", "/api/v1/admin/sla-policies", "/api/v1/admin/working-hours",
+                                "/api/v1/admin/holidays", "/api/v1/admin/settings").hasAuthority("SYSTEM_SETTINGS")
                         .anyRequest().denyAll())
                 .build();
     }

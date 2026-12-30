@@ -1,9 +1,11 @@
 package com.datasoft.uir.user;
 
-import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
-
+import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.auth.Me;
 import com.datasoft.uir.common.paging.PageQuery;
 import com.datasoft.uir.common.paging.PageResponse;
+import com.datasoft.uir.ticket.OpenWork.OpenTicket;
+import com.datasoft.uir.ticket.OpenWork.OpenTicketsOfPm;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -13,7 +15,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,89 +34,118 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-/** UC4 and UC5. Built in phase 3. */
+/** UC4 and UC5. Which people someone may see and change is decided in UserAdmin. */
 @RestController
 @RequestMapping("/api/v1")
 public class UserController {
 
+    private final UserAdmin admin;
+    private final UserImport list;
+
+    public UserController(UserAdmin admin, UserImport list) {
+        this.admin = admin;
+        this.list = list;
+    }
+
     @GetMapping("/users")
     PageResponse<UserView> users(
+            @Me CurrentUser me,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) Role role,
             @RequestParam(required = false) UserStatus status,
             @RequestParam(required = false) Long clientId,
             @Valid @ParameterObject PageQuery paging) {
-        throw notBuiltYet();
+        return admin.list(me, q, role, status, clientId, paging);
     }
 
     @PostMapping("/users")
-    UserView addUser(@Valid @RequestBody NewUserRequest request) {
-        throw notBuiltYet();
+    UserView addUser(@Me CurrentUser me, @Valid @RequestBody NewUserRequest request) {
+        return admin.add(me, request);
     }
 
     @PutMapping("/users/{id}")
-    UserView changeUser(@PathVariable long id, @Valid @RequestBody ChangeUserRequest request) {
-        throw notBuiltYet();
+    UserView changeUser(@Me CurrentUser me, @PathVariable long id, @Valid @RequestBody ChangeUserRequest request) {
+        return admin.change(me, id, request);
     }
 
     @PostMapping("/users/{id}/resend-invite")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void resendInvite(@PathVariable long id) {
-        throw notBuiltYet();
+    void resendInvite(@Me CurrentUser me, @PathVariable long id) {
+        admin.resendInvite(me, id);
     }
 
     @GetMapping("/users/{id}/deactivation-check")
-    DeactivationCheck deactivationCheck(@PathVariable long id) {
-        throw notBuiltYet();
+    DeactivationCheck deactivationCheck(@Me CurrentUser me, @PathVariable long id) {
+        return admin.check(me, id);
     }
 
     @PostMapping("/users/{id}/deactivate")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void deactivate(@PathVariable long id, @Valid @RequestBody DeactivateRequest request) {
-        throw notBuiltYet();
+    void deactivate(@Me CurrentUser me, @PathVariable long id, @Valid @RequestBody DeactivateRequest request) {
+        admin.deactivate(me, id, request.takeOverUserId());
+    }
+
+    /** Turns an account on again. A person without a password gets a new invitation. */
+    @PostMapping("/users/{id}/activate")
+    UserView activate(@Me CurrentUser me, @PathVariable long id) {
+        return admin.activate(me, id);
     }
 
     @GetMapping("/users/import/template")
-    ResponseEntity<Resource> importTemplate() {
-        throw notBuiltYet();
+    ResponseEntity<Resource> importTemplate(@Me CurrentUser me) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("uir-members.xlsx").build().toString())
+                .body(new ByteArrayResource(list.template(me)));
     }
 
+    /** clientId is only for the Overall Administrator, who chooses a company or null for Datasoft. For all others it is not used. */
     @PostMapping(path = "/users/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    ImportResult importUsers(@RequestPart MultipartFile file, @RequestParam(required = false) boolean dryRun) {
-        throw notBuiltYet();
+    ImportResult importUsers(@Me CurrentUser me, @RequestPart MultipartFile file, @RequestParam(required = false) boolean dryRun,
+            @RequestParam(required = false) Long clientId) {
+        return list.run(me, file, clientId, dryRun);
     }
 
     @PutMapping("/users/{id}/backup")
-    UserView setBackup(@PathVariable long id, @Valid @RequestBody BackupRequest request) {
-        throw notBuiltYet();
+    UserView setBackup(@Me CurrentUser me, @PathVariable long id, @Valid @RequestBody BackupRequest request) {
+        return admin.setBackup(me, id, request.backupUserId());
     }
 
     @PutMapping("/users/{id}/leave")
-    UserView setLeave(@PathVariable long id, @Valid @RequestBody LeaveRequest request) {
-        throw notBuiltYet();
+    UserView setLeave(@Me CurrentUser me, @PathVariable long id, @Valid @RequestBody LeaveRequest request) {
+        return admin.setLeave(me, id, request.periods());
     }
 
-    record UserView(long id, String fullName, String email, String phone, String department, Role role, UserStatus status, Long clientId,
-            String clientName, Long supervisorId, String supervisorName, Long backupUserId, String backupName, List<LeavePeriod> leave,
-            Instant lastLoginAt, long version) {
+    /**
+     * worksFor has the client companies of a Datasoft person. mayTurnOff is false for the own account and for the last
+     * Overall Administrator.
+     */
+    record UserView(long id, @NotNull String fullName, @NotNull String email, String phone, String department, @NotNull Role role, @NotNull String roleLabel,
+            @NotNull UserStatus status, Long clientId, String clientName, Long supervisorId, String supervisorName, Long backupUserId, String backupName,
+            List<LeavePeriod> leave, List<String> worksFor, boolean mayTurnOff, Instant lastLoginAt, long version) {
     }
 
-    record NewUserRequest(@NotBlank @Size(max = 120) String fullName, @NotBlank @Email @Size(max = 190) String email,
-            @Size(max = 30) String phone, @Size(max = 120) String department, @NotNull Role role, Long clientId, Long supervisorId) {
+    /** clientId is only for the Overall Administrator. For a client user, UIR takes the own company. */
+    public record NewUserRequest(@NotBlank @Size(max = 120) String fullName, @NotBlank @Email @Size(max = 190) String email,
+            @Size(max = 30) String phone, @Size(max = 120) String department, @NotNull Role role, Long clientId, Long supervisorId,
+            Long backupUserId, @Size(max = 50) List<@NotNull @Valid LeavePeriod> leave) {
     }
 
+    /** Without leave, the leave days stay as they are. backupUserId null takes the backup away. */
     record ChangeUserRequest(@NotNull Long expectedVersion, @NotBlank @Size(max = 120) String fullName, @Size(max = 30) String phone,
-            @Size(max = 120) String department, @NotNull Role role, Long supervisorId) {
+            @Size(max = 120) String department, @NotNull Role role, Long supervisorId, Long backupUserId,
+            @Size(max = 50) List<@NotNull @Valid LeavePeriod> leave) {
     }
 
-    record PersonOption(long id, String fullName) {
+    record PersonOption(long id, @NotNull String fullName) {
     }
 
-    /** Never holds ticket titles: the Datasoft Administrator may see only the number for a developer. */
-    record DeactivationCheck(int openTickets, boolean takeOverNeeded, List<PersonOption> possibleTakeOver, List<OpenTicketsOfPm> byPm) {
-    }
-
-    record OpenTicketsOfPm(String pmName, int openTickets) {
+    /**
+     * For a developer there are only numbers, never titles: byPm is filled and tickets is empty. For the others, tickets has
+     * the first few. rootUsers are the people who send their tickets to this supervisor.
+     */
+    record DeactivationCheck(int openTickets, int rootUsers, boolean takeOverNeeded, List<PersonOption> possibleTakeOver,
+            List<OpenTicketsOfPm> byPm, List<OpenTicket> tickets) {
     }
 
     record DeactivateRequest(Long takeOverUserId) {
@@ -121,13 +155,13 @@ public class UserController {
     }
 
     /** problem is null when the row is ready. */
-    record ImportRow(int rowNumber, String fullName, String email, String role, String problem) {
+    record ImportRow(int rowNumber, @NotNull String fullName, @NotNull String email, @NotNull String department, @NotNull String role, String problem) {
     }
 
     record BackupRequest(Long backupUserId) {
     }
 
-    record LeavePeriod(@NotNull LocalDate startDate, @NotNull LocalDate endDate) {
+    public record LeavePeriod(@NotNull LocalDate startDate, @NotNull LocalDate endDate) {
     }
 
     record LeaveRequest(@NotNull @Size(max = 50) List<@NotNull @Valid LeavePeriod> periods) {

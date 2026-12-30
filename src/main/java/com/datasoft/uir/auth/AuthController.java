@@ -122,7 +122,7 @@ public class AuthController {
     }
 
     /** The address is half hidden, for example n•••@example.com. */
-    record LoginStarted(UUID challengeId, String sentTo, int codeMinutes) {
+    record LoginStarted(@NotNull UUID challengeId, @NotNull String sentTo, int codeMinutes) {
     }
 
     record CodeRequest(@NotNull UUID challengeId, @NotNull @Pattern(regexp = "\\d{6}") String code) {
@@ -141,7 +141,7 @@ public class AuthController {
     }
 
     /** clientName is null for Datasoft people. After idleMinutes without a request, the session is over. */
-    record CurrentUserView(long id, String fullName, String email, Role role, String roleLabel, String clientName,
-            List<String> permissions, String homePage, int idleMinutes) {
+    record CurrentUserView(long id, @NotNull String fullName, @NotNull String email, @NotNull Role role, @NotNull String roleLabel, String clientName,
+            List<String> permissions, @NotNull String homePage, int idleMinutes) {
     }
 }

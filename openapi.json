@@ -183,7 +183,8 @@
             }
           },
           "type" : "object"
-        } ]
+        } ],
+        "required" : [ "assignees", "availableActions", "clockStopped", "files", "late", "nearDeadline", "notes", "pmCheckPending", "priorityIsFinal", "questions", "version" ]
       },
       "AnalyzersRequest" : {
         "properties" : {
@@ -285,6 +286,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "fieldErrors", "status" ],
         "type" : "object"
       },
       "ApproveFixRequest" : {
@@ -438,6 +440,7 @@
             "$ref" : "#/components/schemas/WorkStatus"
           }
         },
+        "required" : [ "developerId" ],
         "type" : "object"
       },
       "AuditLogRow" : {
@@ -473,6 +476,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "id" ],
         "type" : "object"
       },
       "BackupRequest" : {
@@ -533,6 +537,10 @@
       },
       "ChangeUserRequest" : {
         "properties" : {
+          "backupUserId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "department" : {
             "maxLength" : 120,
             "minLength" : 0,
@@ -546,6 +554,14 @@
             "maxLength" : 120,
             "minLength" : 0,
             "type" : "string"
+          },
+          "leave" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LeavePeriod"
+            },
+            "maxItems" : 50,
+            "minItems" : 0,
+            "type" : "array"
           },
           "phone" : {
             "maxLength" : 30,
@@ -593,6 +609,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "unread" ],
         "type" : "object"
       },
       "ClientDispute" : {
@@ -632,6 +649,7 @@
             "$ref" : "#/components/schemas/DisputeStage"
           }
         },
+        "required" : [ "continueWork", "files" ],
         "type" : "object"
       },
       "ClientProductRequest" : {
@@ -672,6 +690,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "active", "id", "name", "supported" ],
         "type" : "object"
       },
       "ClientRequest" : {
@@ -719,11 +738,26 @@
           "active" : {
             "type" : "boolean"
           },
+          "administrators" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "analyzers" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "businessType" : {
             "type" : "string"
           },
           "code" : {
             "type" : "string"
+          },
+          "hasLogo" : {
+            "type" : "boolean"
           },
           "id" : {
             "format" : "int64",
@@ -738,10 +772,33 @@
           "name" : {
             "type" : "string"
           },
+          "openTickets" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "products" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "projectManagers" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "ready" : {
             "type" : "boolean"
+          },
+          "teams" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
+        "required" : [ "active", "administrators", "analyzers", "code", "hasLogo", "id", "missing", "name", "openTickets", "products", "projectManagers", "ready", "teams" ],
         "type" : "object"
       },
       "ClientTicketView" : {
@@ -873,7 +930,8 @@
             }
           },
           "type" : "object"
-        } ]
+        } ],
+        "required" : [ "availableActions", "clockStopped", "files", "late", "nearDeadline", "notes", "priorityIsFinal", "questions", "version" ]
       },
       "ClientView" : {
         "properties" : {
@@ -906,6 +964,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "active", "code", "hasLogo", "id", "name" ],
         "type" : "object"
       },
       "CloseReason" : {
@@ -986,6 +1045,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "email", "fullName", "homePage", "id", "idleMinutes", "permissions", "role", "roleLabel" ],
         "type" : "object"
       },
       "DashboardCard" : {
@@ -1007,6 +1067,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "alert", "value" ],
         "type" : "object"
       },
       "DashboardSection" : {
@@ -1024,6 +1085,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "tickets" ],
         "type" : "object"
       },
       "DashboardView" : {
@@ -1041,6 +1103,7 @@
             "type" : "array"
           }
         },
+        "required" : [ "cards", "sections" ],
         "type" : "object"
       },
       "DatasoftDispute" : {
@@ -1089,6 +1152,7 @@
             "$ref" : "#/components/schemas/DisputeStage"
           }
         },
+        "required" : [ "continueWork", "files" ],
         "type" : "object"
       },
       "DatasoftPreview" : {
@@ -1134,6 +1198,7 @@
             "$ref" : "#/components/schemas/Priority"
           }
         },
+        "required" : [ "canSend", "files", "problems" ],
         "type" : "object"
       },
       "DatasoftTicketView" : {
@@ -1264,7 +1329,8 @@
             }
           },
           "type" : "object"
-        } ]
+        } ],
+        "required" : [ "availableActions", "clockStopped", "files", "late", "nearDeadline", "notes", "priorityIsFinal", "questions", "version" ]
       },
       "DayOfWeek" : {
         "enum" : [ "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" ],
@@ -1297,10 +1363,21 @@
             },
             "type" : "array"
           },
+          "rootUsers" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "takeOverNeeded" : {
             "type" : "boolean"
+          },
+          "tickets" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OpenTicket"
+            },
+            "type" : "array"
           }
         },
+        "required" : [ "byPm", "openTickets", "possibleTakeOver", "rootUsers", "takeOverNeeded", "tickets" ],
         "type" : "object"
       },
       "DeadlineSuggestion" : {
@@ -1341,6 +1418,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "developerId", "late", "solved" ],
         "type" : "object"
       },
       "DeveloperTicketView" : {
@@ -1471,7 +1549,8 @@
             }
           },
           "type" : "object"
-        } ]
+        } ],
+        "required" : [ "availableActions", "clockStopped", "files", "late", "nearDeadline", "notes", "othersWorkOnIt", "priorityIsFinal", "questions", "version" ]
       },
       "DeveloperWorkload" : {
         "properties" : {
@@ -1494,6 +1573,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "developerId", "late", "onLeave", "openTickets" ],
         "type" : "object"
       },
       "DisagreeRequest" : {
@@ -1601,6 +1681,7 @@
             "$ref" : "#/components/schemas/Priority"
           }
         },
+        "required" : [ "files", "id" ],
         "type" : "object"
       },
       "EditMessageRequest" : {
@@ -1689,6 +1770,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "id", "sizeBytes" ],
         "type" : "object"
       },
       "FirstAdminRequest" : {
@@ -1829,6 +1911,8 @@
             "items" : {
               "$ref" : "#/components/schemas/HolidayView"
             },
+            "maxItems" : 500,
+            "minItems" : 0,
             "type" : "array"
           }
         },
@@ -1852,10 +1936,14 @@
             "type" : "array"
           }
         },
+        "required" : [ "invited", "ready", "rows" ],
         "type" : "object"
       },
       "ImportRow" : {
         "properties" : {
+          "department" : {
+            "type" : "string"
+          },
           "email" : {
             "type" : "string"
           },
@@ -1873,6 +1961,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "department", "email", "fullName", "role", "rowNumber" ],
         "type" : "object"
       },
       "LeavePeriod" : {
@@ -1901,6 +1990,19 @@
           }
         },
         "required" : [ "periods" ],
+        "type" : "object"
+      },
+      "LinkedPerson" : {
+        "properties" : {
+          "fullName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "fullName", "id" ],
         "type" : "object"
       },
       "LoginRequest" : {
@@ -1934,6 +2036,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "challengeId", "codeMinutes", "sentTo" ],
         "type" : "object"
       },
       "MessagePage" : {
@@ -1951,6 +2054,7 @@
             "type" : "array"
           }
         },
+        "required" : [ "canWrite", "hasOlder", "messages" ],
         "type" : "object"
       },
       "MessageView" : {
@@ -1986,6 +2090,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "canEdit", "files", "fromMe", "id" ],
         "type" : "object"
       },
       "MyWork" : {
@@ -2006,6 +2111,66 @@
             "type" : "array"
           }
         },
+        "required" : [ "todo", "working" ],
+        "type" : "object"
+      },
+      "NewClientRequest" : {
+        "properties" : {
+          "businessType" : {
+            "maxLength" : 60,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "code" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "contactEmail" : {
+            "format" : "email",
+            "maxLength" : 190,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "contactName" : {
+            "maxLength" : 120,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "contactPhone" : {
+            "maxLength" : 30,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "firstAdmin" : {
+            "$ref" : "#/components/schemas/FirstAdminRequest"
+          },
+          "name" : {
+            "maxLength" : 150,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "ownItems" : {
+            "items" : {
+              "maxLength" : 150,
+              "minLength" : 0,
+              "type" : "string"
+            },
+            "maxItems" : 50,
+            "minItems" : 0,
+            "type" : "array"
+          },
+          "productIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "maxItems" : 100,
+            "minItems" : 0,
+            "type" : "array"
+          }
+        },
+        "required" : [ "name" ],
         "type" : "object"
       },
       "NewPasswordRequest" : {
@@ -2018,6 +2183,10 @@
       },
       "NewUserRequest" : {
         "properties" : {
+          "backupUserId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "clientId" : {
             "format" : "int64",
             "type" : "integer"
@@ -2037,6 +2206,14 @@
             "maxLength" : 120,
             "minLength" : 0,
             "type" : "string"
+          },
+          "leave" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LeavePeriod"
+            },
+            "maxItems" : 50,
+            "minItems" : 0,
+            "type" : "array"
           },
           "phone" : {
             "maxLength" : 30,
@@ -2071,6 +2248,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "id" ],
         "type" : "object"
       },
       "NoteRequest" : {
@@ -2107,6 +2285,7 @@
             "type" : "array"
           }
         },
+        "required" : [ "hasOlder", "notifications" ],
         "type" : "object"
       },
       "NotificationView" : {
@@ -2139,6 +2318,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "count", "id", "read" ],
         "type" : "object"
       },
       "OpenChatRequest" : {
@@ -2152,6 +2332,22 @@
         "required" : [ "reason" ],
         "type" : "object"
       },
+      "OpenTicket" : {
+        "properties" : {
+          "dueAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "ticketNo" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "ticketNo", "title" ],
+        "type" : "object"
+      },
       "OpenTicketsOfPm" : {
         "properties" : {
           "openTickets" : {
@@ -2162,6 +2358,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "openTickets", "pmName" ],
         "type" : "object"
       },
       "PageResponseAuditLogRow" : {
@@ -2185,6 +2382,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "items", "page", "size", "total" ],
         "type" : "object"
       },
       "PageResponseChatRow" : {
@@ -2208,6 +2406,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "items", "page", "size", "total" ],
         "type" : "object"
       },
       "PageResponseClientProductView" : {
@@ -2231,6 +2430,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "items", "page", "size", "total" ],
         "type" : "object"
       },
       "PageResponseClientRow" : {
@@ -2254,6 +2454,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "items", "page", "size", "total" ],
         "type" : "object"
       },
       "PageResponseDraftView" : {
@@ -2277,6 +2478,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "items", "page", "size", "total" ],
         "type" : "object"
       },
       "PageResponseHistoryLine" : {
@@ -2300,6 +2502,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "items", "page", "size", "total" ],
         "type" : "object"
       },
       "PageResponseProductView" : {
@@ -2323,6 +2526,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "items", "page", "size", "total" ],
         "type" : "object"
       },
       "PageResponseTeamView" : {
@@ -2346,6 +2550,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "items", "page", "size", "total" ],
         "type" : "object"
       },
       "PageResponseTicketRow" : {
@@ -2369,6 +2574,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "items", "page", "size", "total" ],
         "type" : "object"
       },
       "PageResponseUserView" : {
@@ -2392,6 +2598,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "items", "page", "size", "total" ],
         "type" : "object"
       },
       "PermissionCell" : {
@@ -2406,6 +2613,7 @@
             "$ref" : "#/components/schemas/Role"
           }
         },
+        "required" : [ "allowed", "locked", "role" ],
         "type" : "object"
       },
       "PermissionChange" : {
@@ -2439,18 +2647,7 @@
             "type" : "array"
           }
         },
-        "type" : "object"
-      },
-      "Person" : {
-        "properties" : {
-          "fullName" : {
-            "type" : "string"
-          },
-          "id" : {
-            "format" : "int64",
-            "type" : "integer"
-          }
-        },
+        "required" : [ "code", "label", "roles" ],
         "type" : "object"
       },
       "PersonOption" : {
@@ -2463,6 +2660,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "fullName", "id" ],
         "type" : "object"
       },
       "PlanRequest" : {
@@ -2678,7 +2876,8 @@
             }
           },
           "type" : "object"
-        } ]
+        } ],
+        "required" : [ "assignees", "availableActions", "clockStopped", "files", "late", "nearDeadline", "notes", "pmCheckPending", "priorityIsFinal", "questions", "version" ]
       },
       "PreferenceChange" : {
         "properties" : {
@@ -2717,6 +2916,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "email", "emailLocked", "inApp", "inAppLocked" ],
         "type" : "object"
       },
       "PreferencesRequest" : {
@@ -2764,6 +2964,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "active", "id", "name" ],
         "type" : "object"
       },
       "ProposalRequest" : {
@@ -2811,6 +3012,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "files", "id" ],
         "type" : "object"
       },
       "RateRequest" : {
@@ -2853,6 +3055,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "stars" ],
         "type" : "object"
       },
       "ReadRequest" : {
@@ -2867,9 +3070,25 @@
       },
       "ReadinessView" : {
         "properties" : {
+          "clientId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "clientName" : {
+            "type" : "string"
+          },
+          "mainAnalyzer" : {
+            "$ref" : "#/components/schemas/LinkedPerson"
+          },
           "missing" : {
             "items" : {
               "type" : "string"
+            },
+            "type" : "array"
+          },
+          "otherAnalyzers" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LinkedPerson"
             },
             "type" : "array"
           },
@@ -2877,6 +3096,7 @@
             "type" : "boolean"
           }
         },
+        "required" : [ "clientId", "clientName", "missing", "otherAnalyzers", "ready" ],
         "type" : "object"
       },
       "ReassignAnalyzerRequest" : {
@@ -3050,6 +3270,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "tickets" ],
         "type" : "object"
       },
       "ReportSummary" : {
@@ -3073,6 +3294,7 @@
             "type" : "array"
           }
         },
+        "required" : [ "byWeek", "cards", "inTimeByPriority" ],
         "type" : "object"
       },
       "ReportValue" : {
@@ -3085,6 +3307,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "tickets" ],
         "type" : "object"
       },
       "ReportWeek" : {
@@ -3100,6 +3323,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "values" ],
         "type" : "object"
       },
       "ReporterFeedback" : {
@@ -3147,6 +3371,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "files" ],
         "type" : "object"
       },
       "ReturnTicketRequest" : {
@@ -3387,6 +3612,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "description", "key", "value" ],
         "type" : "object"
       },
       "SettingsRequest" : {
@@ -3417,6 +3643,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "canOpen" ],
         "type" : "object"
       },
       "SlaPoliciesRequest" : {
@@ -3462,6 +3689,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "priority" ],
         "type" : "object"
       },
       "SolveGeneralRequest" : {
@@ -3618,6 +3846,31 @@
         "required" : [ "description", "productId", "title", "urgency" ],
         "type" : "object"
       },
+      "TeamPerson" : {
+        "properties" : {
+          "backupName" : {
+            "type" : "string"
+          },
+          "fullName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/UserStatus"
+          },
+          "worksFor" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "fullName", "id", "status", "worksFor" ],
+        "type" : "object"
+      },
       "TeamProductView" : {
         "properties" : {
           "clientProductId" : {
@@ -3628,12 +3881,17 @@
             "type" : "string"
           }
         },
+        "required" : [ "clientProductId", "name" ],
         "type" : "object"
       },
       "TeamRequest" : {
         "properties" : {
           "active" : {
             "type" : "boolean"
+          },
+          "analyzerId" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "clientId" : {
             "format" : "int64",
@@ -3671,6 +3929,9 @@
           "active" : {
             "type" : "boolean"
           },
+          "analyzer" : {
+            "$ref" : "#/components/schemas/TeamPerson"
+          },
           "clientId" : {
             "format" : "int64",
             "type" : "integer"
@@ -3680,7 +3941,7 @@
           },
           "developers" : {
             "items" : {
-              "$ref" : "#/components/schemas/Person"
+              "$ref" : "#/components/schemas/TeamPerson"
             },
             "type" : "array"
           },
@@ -3692,7 +3953,7 @@
             "type" : "string"
           },
           "pm" : {
-            "$ref" : "#/components/schemas/Person"
+            "$ref" : "#/components/schemas/TeamPerson"
           },
           "products" : {
             "items" : {
@@ -3701,6 +3962,7 @@
             "type" : "array"
           }
         },
+        "required" : [ "active", "clientId", "clientName", "developers", "id", "name", "products" ],
         "type" : "object"
       },
       "TicketAction" : {
@@ -3759,6 +4021,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "clockStopped", "late", "nearDeadline", "priorityIsFinal", "version" ],
         "type" : "object"
       },
       "TicketSort" : {
@@ -3793,6 +4056,7 @@
             "type" : "boolean"
           }
         },
+        "required" : [ "usable" ],
         "type" : "object"
       },
       "TrackingStep" : {
@@ -3844,6 +4108,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "clockStopped", "steps", "updates" ],
         "type" : "object"
       },
       "UnreadCount" : {
@@ -3853,6 +4118,7 @@
             "type" : "integer"
           }
         },
+        "required" : [ "unread" ],
         "type" : "object"
       },
       "UserStatus" : {
@@ -3898,11 +4164,17 @@
             },
             "type" : "array"
           },
+          "mayTurnOff" : {
+            "type" : "boolean"
+          },
           "phone" : {
             "type" : "string"
           },
           "role" : {
             "$ref" : "#/components/schemas/Role"
+          },
+          "roleLabel" : {
+            "type" : "string"
           },
           "status" : {
             "$ref" : "#/components/schemas/UserStatus"
@@ -3917,8 +4189,15 @@
           "version" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "worksFor" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
+        "required" : [ "email", "fullName", "id", "leave", "mayTurnOff", "role", "roleLabel", "status", "version", "worksFor" ],
         "type" : "object"
       },
       "Visibility" : {
@@ -4899,7 +5178,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/ClientRequest"
+                "$ref" : "#/components/schemas/NewClientRequest"
               }
             }
           },
@@ -5100,6 +5379,42 @@
       }
     },
     "/api/v1/clients/{id}/logo" : {
+      "get" : {
+        "operationId" : "logo",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "tags" : [ "client-controller" ]
+      },
       "post" : {
         "operationId" : "uploadLogo",
         "parameters" : [ {
@@ -9595,6 +9910,14 @@
           "schema" : {
             "type" : "boolean"
           }
+        }, {
+          "in" : "query",
+          "name" : "clientId",
+          "required" : false,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
         } ],
         "requestBody" : {
           "content" : {
@@ -9688,6 +10011,43 @@
           },
           "required" : true
         },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UserView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "tags" : [ "user-controller" ]
+      }
+    },
+    "/api/v1/users/{id}/activate" : {
+      "post" : {
+        "operationId" : "activate",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {

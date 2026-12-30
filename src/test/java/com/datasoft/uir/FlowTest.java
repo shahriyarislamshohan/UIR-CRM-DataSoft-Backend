@@ -1,5 +1,6 @@
 package com.datasoft.uir;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 import com.datasoft.uir.client.Client;
@@ -24,8 +25,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -139,7 +142,14 @@ public abstract class FlowTest extends IntegrationTest {
             return send(request);
         }
 
-        public ResultActions send(MockHttpServletRequestBuilder request) throws Exception {
+        public ResultActions upload(String path, MockMultipartFile file) throws Exception {
+            if (csrf == null) {
+                get("/csrf");
+            }
+            return send(multipart("/api/v1" + path).file(file).header("X-XSRF-TOKEN", csrf.getValue()));
+        }
+
+        public ResultActions send(AbstractMockHttpServletRequestBuilder<?> request) throws Exception {
             if (session != null) {
                 request.cookie(session);
             }

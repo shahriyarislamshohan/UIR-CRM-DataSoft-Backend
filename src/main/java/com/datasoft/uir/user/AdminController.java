@@ -2,8 +2,16 @@ package com.datasoft.uir.user;
 
 import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
 
+import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.auth.Me;
+import com.datasoft.uir.common.error.ApiException;
+import com.datasoft.uir.common.error.ErrorCode;
 import com.datasoft.uir.common.paging.PageQuery;
 import com.datasoft.uir.common.paging.PageResponse;
+import com.datasoft.uir.common.settings.SettingsAdmin;
+import com.datasoft.uir.deadline.DeadlineRules;
+import com.datasoft.uir.deadline.DeadlineRules.Day;
+import com.datasoft.uir.deadline.DeadlineRules.Policy;
 import com.datasoft.uir.deadline.DeadlineUnit;
 import com.datasoft.uir.ticket.domain.Priority;
 import jakarta.validation.Valid;
@@ -16,8 +24,10 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -26,59 +36,92 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** UC6 and UC26. Built in phases 3 and 11. */
+/** UC6 and UC26. The audit log comes in phase 11. */
 @RestController
 @RequestMapping("/api/v1")
 public class AdminController {
 
+    private final PermissionGrid grid;
+    private final DeadlineRules rules;
+    private final SettingsAdmin settings;
+
+    public AdminController(PermissionGrid grid, DeadlineRules rules, SettingsAdmin settings) {
+        this.grid = grid;
+        this.rules = rules;
+        this.settings = settings;
+    }
+
     @GetMapping("/admin/role-permissions")
     List<PermissionRow> rolePermissions() {
-        throw notBuiltYet();
+        return grid.rows();
     }
 
     @PutMapping("/admin/role-permissions")
-    List<PermissionRow> changeRolePermissions(@Valid @RequestBody RolePermissionsRequest request) {
-        throw notBuiltYet();
+    List<PermissionRow> changeRolePermissions(@Me CurrentUser me, @Valid @RequestBody RolePermissionsRequest request) {
+        return grid.change(me, request.changes());
     }
 
     @GetMapping("/admin/sla-policies")
     List<SlaPolicyView> slaPolicies() {
-        throw notBuiltYet();
+        return views(rules.policies());
     }
 
     @PutMapping("/admin/sla-policies")
-    List<SlaPolicyView> changeSlaPolicies(@Valid @RequestBody SlaPoliciesRequest request) {
-        throw notBuiltYet();
+    List<SlaPolicyView> changeSlaPolicies(@Me CurrentUser me, @Valid @RequestBody SlaPoliciesRequest request) {
+        return views(rules.changePolicies(me, request.policies().stream()
+                .map(change -> new Policy(change.priority(), change.value(), change.unit())).toList()));
+    }
+
+    private static List<SlaPolicyView> views(List<Policy> policies) {
+        return policies.stream().map(row -> new SlaPolicyView(row.priority(), row.value(), row.unit())).toList();
     }
 
     @GetMapping("/admin/working-hours")
     List<WorkingDay> workingHours() {
-        throw notBuiltYet();
+        return days(rules.week());
     }
 
     @PutMapping("/admin/working-hours")
-    List<WorkingDay> changeWorkingHours(@Valid @RequestBody WorkingHoursRequest request) {
-        throw notBuiltYet();
+    List<WorkingDay> changeWorkingHours(@Me CurrentUser me, @Valid @RequestBody WorkingHoursRequest request) {
+        return days(rules.changeWeek(me, request.days().stream()
+                .map(day -> new Day(day.day(), day.working(), day.startTime(), day.endTime())).toList()));
+    }
+
+    private static List<WorkingDay> days(List<Day> week) {
+        return week.stream().map(day -> new WorkingDay(day.day(), day.working(), day.start(), day.end())).toList();
     }
 
     @GetMapping("/admin/holidays")
     List<HolidayView> holidays() {
-        throw notBuiltYet();
+        return holidays(rules.holidays());
     }
 
     @PutMapping("/admin/holidays")
-    List<HolidayView> changeHolidays(@Valid @RequestBody HolidaysRequest request) {
-        throw notBuiltYet();
+    List<HolidayView> changeHolidays(@Me CurrentUser me, @Valid @RequestBody HolidaysRequest request) {
+        Map<LocalDate, String> wanted = new TreeMap<>();
+        for (HolidayView holiday : request.holidays()) {
+            if (wanted.put(holiday.date(), holiday.name()) != null) {
+                throw new ApiException(ErrorCode.RULE_BROKEN, "This day is in the list already.");
+            }
+        }
+        return holidays(rules.changeHolidays(me, wanted));
+    }
+
+    private static List<HolidayView> holidays(Map<LocalDate, String> all) {
+        return all.entrySet().stream().map(day -> new HolidayView(day.getKey(), day.getValue())).toList();
     }
 
     @GetMapping("/admin/settings")
     List<SettingView> settings() {
-        throw notBuiltYet();
+        return settings.all().stream().map(row -> new SettingView(row.getSettingKey(), row.getSettingValue(), row.getDescription())).toList();
     }
 
     @PutMapping("/admin/settings")
-    List<SettingView> changeSettings(@Valid @RequestBody SettingsRequest request) {
-        throw notBuiltYet();
+    List<SettingView> changeSettings(@Me CurrentUser me, @Valid @RequestBody SettingsRequest request) {
+        Map<String, String> values = new LinkedHashMap<>();
+        request.settings().forEach(change -> values.put(change.key(), change.value()));
+        settings.change(me, values);
+        return settings();
     }
 
     @GetMapping("/admin/audit-log")
@@ -91,10 +134,10 @@ public class AdminController {
         throw notBuiltYet();
     }
 
-    record PermissionRow(String code, String label, List<PermissionCell> roles) {
+    record PermissionRow(@NotNull String code, @NotNull String label, List<PermissionCell> roles) {
     }
 
-    record PermissionCell(Role role, boolean allowed, boolean locked) {
+    record PermissionCell(@NotNull Role role, boolean allowed, boolean locked) {
     }
 
     record PermissionChange(@NotNull Role role, @NotBlank String code, @NotNull Boolean allowed) {
@@ -104,7 +147,7 @@ public class AdminController {
     }
 
     /** value and unit are null for LOW: the PM chooses the date. */
-    record SlaPolicyView(Priority priority, Integer value, DeadlineUnit unit) {
+    record SlaPolicyView(@NotNull Priority priority, Integer value, DeadlineUnit unit) {
     }
 
     record SlaPolicyChange(@NotNull Priority priority, @Positive Integer value, DeadlineUnit unit) {
@@ -122,10 +165,10 @@ public class AdminController {
     record HolidayView(@NotNull LocalDate date, @NotBlank @Size(max = 120) String name) {
     }
 
-    record HolidaysRequest(@NotNull List<@NotNull @Valid HolidayView> holidays) {
+    record HolidaysRequest(@NotNull @Size(max = 500) List<@NotNull @Valid HolidayView> holidays) {
     }
 
-    record SettingView(String key, String value, String description) {
+    record SettingView(@NotNull String key, @NotNull String value, @NotNull String description) {
     }
 
     record SettingChange(@NotBlank String key, @NotBlank @Size(max = 255) String value) {

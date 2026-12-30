@@ -1,2 +1,6 @@
 # Used by start-backend.ps1 on a developer computer. Never use this profile on a real server.
 springdoc.api-docs.enabled: true
+uir:
+  demo-data: true
+  # Not a secret: these people are made up, exist only on a developer computer, and UIR refuses to start with them anywhere else.
+  demo-password: Demo-Only-2026

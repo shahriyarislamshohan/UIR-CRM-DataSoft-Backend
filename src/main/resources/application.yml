@@ -57,6 +57,8 @@ uir:
   first-admin-email: ${UIR_FIRST_ADMIN_EMAIL:}
   mail-from: ${UIR_MAIL_FROM}
   jobs-enabled: true
+  # Only the profile dev turns this on. The start stops when another profile does.
+  demo-data: false
 # The API file is only for developers. The profiles dev and test turn it on.
 springdoc:
   api-docs:

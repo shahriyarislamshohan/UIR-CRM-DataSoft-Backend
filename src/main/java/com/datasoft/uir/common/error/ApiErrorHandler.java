@@ -3,9 +3,12 @@ package com.datasoft.uir.common.error;
 import com.datasoft.uir.common.error.ApiError.FieldProblem;
 import java.net.URI;
 import java.util.List;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSourceResolvable;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -48,6 +51,14 @@ public class ApiErrorHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler
     ResponseEntity<ProblemDetail> changedByOther(OptimisticLockingFailureException error) {
         return answer(ErrorCode.STALE_DATA, "Someone changed this first. Please load it again.", List.of());
+    }
+
+    /** Two requests at the same moment wrote the same name or email. The checks before could not see it. */
+    @ExceptionHandler
+    ResponseEntity<ProblemDetail> notUnique(DataIntegrityViolationException error) {
+        boolean twice = error instanceof DuplicateKeyException
+                || (error.getCause() instanceof ConstraintViolationException cause && cause.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE);
+        return twice ? answer(ErrorCode.RULE_BROKEN, "This name or email is already used.", List.of()) : unexpected(error);
     }
 
     @ExceptionHandler

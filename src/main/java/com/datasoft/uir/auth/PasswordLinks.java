@@ -74,6 +74,14 @@ public class PasswordLinks {
                 properties.baseUrl() + "/set-password/" + token);
     }
 
+    /** For an account that is turned off: sessions, codes and links end at once. */
+    public void closeEverything(long userId) {
+        Instant now = clock.instant();
+        tokens.cancelOpen(userId, now);
+        challenges.cancelOpen(userId, now);
+        sessions.endAll(userId);
+    }
+
     public void forgot(String writtenEmail) {
         String email = LoginService.normal(writtenEmail);
         users.findByEmail(email).filter(user -> LoginService.normal(user.getEmail()).equals(email)).ifPresent(this::send);

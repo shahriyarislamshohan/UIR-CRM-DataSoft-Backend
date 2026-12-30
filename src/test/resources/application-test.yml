@@ -13,3 +13,5 @@ uir:
   first-admin-email: ""
   mail-from: uir@example.com
   jobs-enabled: false
+  storage-dir: target/test-storage
+  demo-data: false
