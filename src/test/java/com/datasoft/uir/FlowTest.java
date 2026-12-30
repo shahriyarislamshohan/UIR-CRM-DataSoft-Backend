@@ -169,6 +169,14 @@ public abstract class FlowTest extends IntegrationTest {
             return answer;
         }
 
+        /** With the CSRF token, for a request that a test makes itself. */
+        public ResultActions sendSafely(MockHttpServletRequestBuilder request) throws Exception {
+            if (csrf == null) {
+                get("/csrf");
+            }
+            return send(request.header("X-XSRF-TOKEN", csrf.getValue()));
+        }
+
         public JsonNode read(ResultActions answer) throws Exception {
             return json.readTree(answer.andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
         }

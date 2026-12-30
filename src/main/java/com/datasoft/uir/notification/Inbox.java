@@ -54,7 +54,12 @@ public class Inbox {
     /** With a ticket number: only the lines of this ticket, because the person has it open. Chat messages stay new until the chat is open. */
     public void readAll(CurrentUser me, Instant until, String ticketNo) {
         if (ticketNo == null) {
-            rows.markAllRead(me.id(), until == null ? clock.instant() : until, clock.instant());
+            // Nothing is newer than now. A time that MySQL cannot read must not reach it.
+            Instant now = clock.instant();
+            Instant last = until == null || until.isAfter(now) ? now : until;
+            if (last.isAfter(Instant.EPOCH)) {
+                rows.markAllRead(me.id(), last, now);
+            }
         } else {
             rows.markTicketRead(me.id(), ticketNo, clock.instant());
         }

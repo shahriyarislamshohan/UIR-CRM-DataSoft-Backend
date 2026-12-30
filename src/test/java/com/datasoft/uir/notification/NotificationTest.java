@@ -107,6 +107,16 @@ class NotificationTest extends TicketFlow {
         assertThat(unread(boss)).isZero();
     }
 
+    /** MySQL cannot save such times, so they must not reach it. */
+    @Test
+    void anImpossibleTimeForReadAllIsNoServerError() throws Exception {
+        submit(root, "Printer");
+        boss.post("/notifications/read-all?until=" + Long.MIN_VALUE, null).andExpect(status().isNoContent());
+        assertThat(unread(boss)).isEqualTo(1);
+        boss.post("/notifications/read-all?until=" + Long.MAX_VALUE, null).andExpect(status().isNoContent());
+        assertThat(unread(boss)).isZero();
+    }
+
     /** Opening the ticket is as good as opening the line. Other tickets stay new. */
     @Test
     void openingTheTicketReadsItsLines() throws Exception {
