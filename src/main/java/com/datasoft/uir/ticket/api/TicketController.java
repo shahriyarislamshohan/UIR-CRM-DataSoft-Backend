@@ -206,7 +206,7 @@ public class TicketController {
 
     /** All fields may be empty: a draft is not finished yet. */
     record DraftRequest(Long productId, @Size(max = 200) String title, @Size(max = 10000) String description, Priority urgency,
-            Instant issueStartedAt, @Size(max = 10) List<@NotNull Long> fileIds) {
+            Instant issueStartedAt, @Size(max = 10) List<@NotNull Long> fileIds, @Size(max = 20) String linkedTicketNo) {
     }
 
     record ProductChoice(long id, @NotNull String name, boolean supported) {
@@ -240,7 +240,7 @@ public class TicketController {
     }
 
     record DraftView(long id, Long productId, String title, String description, Priority urgency, Instant issueStartedAt, List<FileView> files,
-            Instant updatedAt) {
+            String linkedTicketNo, Instant updatedAt) {
     }
 
     /** Never has the name of the person who wrote it. */

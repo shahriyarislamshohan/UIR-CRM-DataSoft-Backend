@@ -5,6 +5,7 @@ import com.datasoft.uir.file.FileView;
 import com.datasoft.uir.ticket.domain.CloseReason;
 import com.datasoft.uir.ticket.domain.HoldReason;
 import com.datasoft.uir.ticket.domain.Priority;
+import com.datasoft.uir.ticket.domain.ReporterFeedback;
 import com.datasoft.uir.ticket.domain.TicketAction;
 import com.datasoft.uir.ticket.domain.TicketRoute;
 import com.datasoft.uir.ticket.domain.TicketStatus;
@@ -18,5 +19,6 @@ public record AdminTicketView(@NotNull String ticketNo, @NotNull String title, @
         @NotNull String reporterName, List<FileView> files, List<Question> questions, ReturnInfo returned, DatasoftDispute dispute, HoldReason holdReason,
         String solutionNote, CloseReason closeReason, String linkedTicketNo, Rating rating, List<Note> notes,
         String datasoftSummary, TicketRoute route, String analyzerName, String pmName, String generalAdminName, String teamName, boolean pmCheckPending,
-        List<PmTicketView.Assignee> assignees, @NotNull String supervisorName, String internalSolverName, String holdReasonText, boolean insideStarted, List<TicketAction> availableActions) implements TicketView {
+        List<PmTicketView.Assignee> assignees, @NotNull String supervisorName, String internalSolverName, String holdReasonText, boolean insideStarted,
+        ReporterFeedback reporterFeedback, Instant autoCloseAt, List<TicketAction> availableActions) implements TicketView {
 }

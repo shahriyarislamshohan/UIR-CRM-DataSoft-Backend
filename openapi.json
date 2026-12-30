@@ -48,6 +48,10 @@
               },
               "type" : "array"
             },
+            "autoCloseAt" : {
+              "format" : "date-time",
+              "type" : "string"
+            },
             "availableActions" : {
               "items" : {
                 "$ref" : "#/components/schemas/TicketAction"
@@ -145,6 +149,9 @@
             },
             "reportedUrgency" : {
               "$ref" : "#/components/schemas/Priority"
+            },
+            "reporterFeedback" : {
+              "$ref" : "#/components/schemas/ReporterFeedback"
             },
             "reporterName" : {
               "type" : "string"
@@ -1718,6 +1725,11 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "linkedTicketNo" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          },
           "productId" : {
             "format" : "int64",
             "type" : "integer"
@@ -1750,6 +1762,9 @@
           },
           "issueStartedAt" : {
             "format" : "date-time",
+            "type" : "string"
+          },
+          "linkedTicketNo" : {
             "type" : "string"
           },
           "productId" : {

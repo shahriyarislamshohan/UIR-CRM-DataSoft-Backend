@@ -411,6 +411,20 @@ class DisputeTest extends TicketFlow {
         }
     }
 
+    /** The work was over before the dispute. The recheck still ends it, and moves nothing. */
+    @Test
+    void theRecheckOfAClosedTicketOnlySavesTheResult() throws Exception {
+        for (String owner : List.of("DATASOFT", "CLIENT")) {
+            String ticketNo = disagreed(true);
+            jdbc.sql("UPDATE ticket SET status = 'CLOSED', solved_at = submitted_at, closed_at = submitted_at, close_reason = 'AUTO', pm_id = IF(? = 'CLIENT', pm_id, NULL) WHERE ticket_no = ?")
+                    .params(owner, ticketNo).update();
+            dispute(sadia, ticketNo, "ask-pm", "\"pmId\":" + pm.getId()).andExpect(status().isOk());
+            dispute(arif, ticketNo, "pm-opinion", "\"owner\":\"CLIENT\",\"text\":\"No\"").andExpect(status().isOk());
+            dispute(sadia, ticketNo, "recheck", "\"owner\":\"" + owner + "\",\"note\":\"Done\"").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CLOSED"))
+                    .andExpect(jsonPath("$.dispute.stage").value(owner.equals("CLIENT") ? "ADMIN_DECISION" : "RESOLVED"));
+        }
+    }
+
     /** The table of 5.5: who has which button in which status. Three tickets: before the opinion, after it, and with a proposal of Datasoft. */
     @Test
     void theButtonsOfADisputeInEveryStatus() throws Exception {
@@ -424,10 +438,10 @@ class DisputeTest extends TicketFlow {
         for (String status : List.of("WITH_DATASOFT", "PLANNED", "IN_PROGRESS", "ON_HOLD", "WAITING_FOR_CLIENT", "SOLVED", "CLOSED")) {
             jdbc.sql("UPDATE ticket SET status = ?, solved_at = submitted_at, closed_at = submitted_at, close_reason = 'CONFIRMED' WHERE ticket_no IN (?, ?, ?)")
                     .params(status, asked, answered, proposed).update();
-            boolean open = !status.equals("CLOSED");
-            assertThat(disputeButtons(sadia, asked)).as(status).isEqualTo(open ? "DISPUTE_ASK_PM" : "");
-            assertThat(disputeButtons(arif, asked)).as(status).isEqualTo(open ? "DISPUTE_PM_OPINION" : "");
-            assertThat(disputeButtons(sadia, answered)).as(status).isEqualTo(open && !status.equals("WAITING_FOR_CLIENT") ? "DISPUTE_RECHECK" : "");
+            // Also when it is closed: with "the work goes on", the work can be over before the dispute.
+            assertThat(disputeButtons(sadia, asked)).as(status).isEqualTo("DISPUTE_ASK_PM");
+            assertThat(disputeButtons(arif, asked)).as(status).isEqualTo("DISPUTE_PM_OPINION");
+            assertThat(disputeButtons(sadia, answered)).as(status).isEqualTo(!status.equals("WAITING_FOR_CLIENT") ? "DISPUTE_RECHECK" : "");
             assertThat(disputeButtons(arif, answered)).as(status).isEmpty();
             assertThat(disputeButtons(datasoftBoss, proposed)).as(status).isEqualTo("DISPUTE_PROPOSE");
             assertThat(disputeButtons(clientBoss, proposed)).as(status).isEqualTo("DISPUTE_PROPOSE,DISPUTE_CONFIRM");

@@ -115,7 +115,7 @@ public class CorrectionService {
                 handing.arrive(step);
                 switch (holder) {
                     case PROJECT_MANAGER -> handing.giveToPm(step, null, title, false);
-                    case DATASOFT_ADMIN -> handing.startGeneral(step, someAdministrator(), title);
+                    case DATASOFT_ADMIN -> handing.startGeneral(step, handing.someAdministrator(), title);
                     default -> step.needs(ticket.getAnalyzer(), title);
                 }
                 step.inform(ticket.getSupervisor(), "With Datasoft: " + ticket.getTicketNo());
@@ -133,13 +133,5 @@ public class CorrectionService {
         if (holder != Holder.ISSUE_ANALYZER) {
             step.inform(now, "The administrator moved " + step.ticket.getTicketNo());
         }
-    }
-
-    private AppUser someAdministrator() {
-        List<AppUser> all = users.others(0, Role.DATASOFT_ADMIN, null, UserStatus.ACTIVE);
-        return all.stream().filter(user -> !handing.isOnLeave(user)).findFirst().or(() -> all.stream().findFirst())
-                // Someone could turn this account off at the same moment.
-                .flatMap(user -> users.hold(user.getId())).filter(user -> user.getStatus() == UserStatus.ACTIVE)
-                .orElseThrow(() -> broken("There is no active Datasoft Administrator."));
     }
 }

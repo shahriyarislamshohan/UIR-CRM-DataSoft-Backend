@@ -206,14 +206,15 @@ public class ActionRules {
         rule(TicketAction.REASSIGN_PM, Who.DATASOFT_ADMIN, null, notClosed, facts -> facts.ticket().getPm() != null);
         // Moving the ticket during a dispute would decide it without the other side (D9).
         rule(TicketAction.ADMIN_SET_STATUS, Who.NOBODY_ELSE, null, notClosed, facts -> !facts.disputeIsOpen());
-        rule(TicketAction.DISPUTE_ASK_PM, Who.ANALYZER, "TICKET_ANALYZE", notClosed,
+        // Also after the end: with "the work goes on", a ticket can be solved and closed before the dispute is over.
+        Set<TicketStatus> all = EnumSet.allOf(TicketStatus.class);
+        rule(TicketAction.DISPUTE_ASK_PM, Who.ANALYZER, "TICKET_ANALYZE", all,
                 facts -> facts.disputeIsAt(DisputeStage.RECHECK) && facts.dispute().getPmOpinionAt() == null);
-        rule(TicketAction.DISPUTE_PM_OPINION, Who.ASKED_PM, null, notClosed,
+        rule(TicketAction.DISPUTE_PM_OPINION, Who.ASKED_PM, null, all,
                 facts -> facts.disputeIsAt(DisputeStage.RECHECK) && facts.dispute().getPmAskedAt() != null && facts.dispute().getPmOpinionAt() == null);
         // While the client owes an answer, the result could not put the ticket anywhere.
-        rule(TicketAction.DISPUTE_RECHECK, Who.ANALYZER, "TICKET_ANALYZE", EnumSet.complementOf(EnumSet.of(TicketStatus.CLOSED, WAITING_FOR_CLIENT)),
+        rule(TicketAction.DISPUTE_RECHECK, Who.ANALYZER, "TICKET_ANALYZE", EnumSet.complementOf(EnumSet.of(WAITING_FOR_CLIENT)),
                 facts -> facts.disputeIsAt(DisputeStage.RECHECK) && facts.dispute().getPmOpinionAt() != null);
-        Set<TicketStatus> all = EnumSet.allOf(TicketStatus.class);
         rule(TicketAction.DISPUTE_PROPOSE, Who.DECIDER, "DISPUTE_DECIDE", all, facts -> facts.disputeIsAt(DisputeStage.ADMIN_DECISION));
         rule(TicketAction.DISPUTE_CONFIRM, Who.OTHER_SIDE, "DISPUTE_DECIDE", all,
                 facts -> facts.disputeIsAt(DisputeStage.ADMIN_DECISION) && facts.dispute().getProposedAt() != null);

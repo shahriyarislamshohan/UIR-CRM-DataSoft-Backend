@@ -86,6 +86,7 @@ class Drafts {
         data.put("urgency", request.urgency() == null ? null : request.urgency().name());
         data.put("issueStartedAt", request.issueStartedAt() == null ? null : request.issueStartedAt().toString());
         data.put("fileIds", request.fileIds() == null ? List.of() : request.fileIds());
+        data.put("linkedTicketNo", request.linkedTicketNo());
         return data;
     }
 
@@ -94,6 +95,7 @@ class Drafts {
         List<Long> fileIds = ((List<?>) data.getOrDefault("fileIds", List.of())).stream().map(id -> ((Number) id).longValue()).toList();
         return new DraftView(row.getId(), data.get("productId") == null ? null : ((Number) data.get("productId")).longValue(), (String) data.get("title"),
                 (String) data.get("description"), data.get("urgency") == null ? null : Priority.valueOf((String) data.get("urgency")),
-                data.get("issueStartedAt") == null ? null : Instant.parse((String) data.get("issueStartedAt")), files.waiting(fileIds, me.id()), row.getUpdatedAt());
+                data.get("issueStartedAt") == null ? null : Instant.parse((String) data.get("issueStartedAt")), files.waiting(fileIds, me.id()),
+                (String) data.get("linkedTicketNo"), row.getUpdatedAt());
     }
 }

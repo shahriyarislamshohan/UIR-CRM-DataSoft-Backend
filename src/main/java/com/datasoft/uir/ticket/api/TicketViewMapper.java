@@ -236,9 +236,10 @@ class TicketViewMapper {
         return ratings.findById(ticket.getId()).map(row -> new Rating(row.getStars(), row.getComment(), row.getRatedAt())).orElse(null);
     }
 
-    /** The stars for work inside the office are not for Datasoft (4.4). */
+    /** Stars for work inside the office are not for Datasoft, also when the ticket comes later (4.4). */
     private Rating ratingForDatasoft(Ticket ticket) {
-        return ticket.getRoute() == TicketRoute.INTERNAL ? null : rating(ticket);
+        Rating rating = ticket.getRoute() == TicketRoute.INTERNAL ? null : rating(ticket);
+        return rating == null || rating.ratedAt().isBefore(ticket.getSentToDatasoftAt()) ? null : rating;
     }
 
     private static String linked(Ticket ticket) {
@@ -270,6 +271,6 @@ class TicketViewMapper {
                 notes(ticket, reader, Visibility.values()), ticket.getDatasoftSummary(), ticket.getRoute(), name(ticket.getAnalyzer()), name(ticket.getPm()),
                 name(ticket.getGeneralAdmin()), ticket.getTeam() == null ? null : ticket.getTeam().getName(), ticket.isPmCheckPending(), assignees(ticket),
                 ticket.getSupervisor().getFullName(), name(ticket.getInternalSolver()), ticket.getHoldReasonText(), ticket.getInternalStartedAt() != null,
-                rules.available(reader, ticket));
+                ticket.getReporterFeedback(), ticket.getAutoCloseAt(), rules.available(reader, ticket));
     }
 }

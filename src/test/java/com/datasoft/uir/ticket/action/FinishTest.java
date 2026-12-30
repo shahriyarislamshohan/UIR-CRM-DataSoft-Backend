@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.datasoft.uir.ticket.TicketFlow;
 import com.datasoft.uir.user.AppUser;
+import com.datasoft.uir.user.Role;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -158,7 +159,74 @@ class FinishTest extends TicketFlow {
                 .isEqualTo("MET,ACTIVE");
     }
 
+    /** Their account was turned off after the ticket was closed, so nobody took it over then. */
+    @Test
+    void aTicketNeverGoesBackToAnAccountThatIsTurnedOff() throws Exception {
+        AppUser otherAdmin = person(Role.DATASOFT_ADMIN, null);
+        AppUser otherAnalyzer = person(Role.ISSUE_ANALYZER, null);
+        String general = solvedWithoutCoding();
+        String coded = solvedByDevelopers();
+        String withoutPm = solvedByDevelopers();
+        String inside = solvedInside();
+        for (String ticketNo : List.of(general, coded, withoutPm, inside)) {
+            act(boss, ticketNo, "confirm-close", "").andExpect(status().isOk());
+        }
+        off(datasoftAdmin);
+        // Other tests have active administrators too. This one must be a real choice, so nobody else is on duty.
+        jdbc.sql("UPDATE app_user SET status = 'INVITED' WHERE role = 'DATASOFT_ADMIN' AND status = 'ACTIVE' AND id <> ?").param(otherAdmin.getId()).update();
+        act(root, general, "reopen", "\"reason\":\"Again\"").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PLANNED"));
+        assertThat(titles(otherAdmin)).contains("Reopened: " + general);
+
+        off(pm);
+        AppUser newPm = person(Role.PROJECT_MANAGER, null);
+        jdbc.sql("UPDATE project_team SET pm_id = ? WHERE id = ?").params(newPm.getId(), team).update();
+        act(root, coded, "reopen", "\"reason\":\"Again\"").andExpect(status().isOk());
+        assertThat(titles(newPm)).contains("Reopened: " + coded);
+
+        off(newPm);
+        off(analyzer);
+        jdbc.sql("UPDATE client_analyzer SET analyzer_id = ? WHERE client_id = ?").params(otherAnalyzer.getId(), client.getId()).update();
+        act(root, withoutPm, "reopen", "\"reason\":\"Again\"").andExpect(status().isOk());
+        assertThat(titles(otherAnalyzer)).contains("Please choose a PM: " + withoutPm);
+
+        off(supervisor);
+        act(root, inside, "reopen", "\"reason\":\"Again\"").andExpect(status().isOk());
+        assertThat(titles(clientAdmin)).contains("Please choose a supervisor: " + inside);
+    }
+
+    private void off(AppUser user) {
+        jdbc.sql("UPDATE app_user SET status = 'DEACTIVATED' WHERE id = ?").param(user.getId()).update();
+    }
+
+    /** Both administrators decided that the client solves it. That counts more than who solved it last. */
+    @Test
+    void afterADecisionForTheClientItDoesNotGoBackToDatasoft() throws Exception {
+        String ticketNo = solvedByDevelopers();
+        jdbc.sql("INSERT INTO ticket_return (ticket_id, reason, returned_by, returned_at) SELECT id, 'R', ?, submitted_at FROM ticket WHERE ticket_no = ?").params(analyzer.getId(), ticketNo).update();
+        jdbc.sql("""
+                INSERT INTO ticket_dispute (ticket_id, return_id, stage, client_reason, opened_by, opened_at, final_owner, final_note, resolved_at)
+                SELECT t.id, r.id, 'RESOLVED', 'C', ?, t.submitted_at, 'CLIENT', 'F', t.submitted_at FROM ticket t JOIN ticket_return r ON r.ticket_id = t.id WHERE t.ticket_no = ?""")
+                .params(supervisor.getId(), ticketNo).update();
+        act(root, ticketNo, "feedback-not-working", "\"reason\":\"Same\"").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("IN_REVIEW"));
+        assertThat(column(ticketNo, "CONCAT_WS('-', route, pm_id, team_id)")).isEqualTo("INTERNAL");
+        assertThat(titles(supervisor)).contains("Still not working: " + ticketNo);
+    }
+
     // ---- automatic closing
+
+    /** The server was off for days. Nobody was asked yet, so UIR does not close it at once. */
+    @Test
+    void afterALongStopTheClientIsAskedFirst() throws Exception {
+        String ticketNo = solvedInside();
+        clock.set(at("2027-01-06T11:00"));
+        job.run();
+        job.run();
+        assertThat(column(ticketNo, "status")).isEqualTo("SOLVED");
+        assertThat(titles(reporter)).contains("Does it work now? Please answer: " + ticketNo);
+        clock.set(at("2027-01-07T11:00"));
+        job.run();
+        assertThat(column(ticketNo, "status")).isEqualTo("CLOSED");
+    }
 
     @Test
     void aSolvedTicketClosesByItselfAfterThreeWorkingDays() throws Exception {
@@ -224,6 +292,27 @@ class FinishTest extends TicketFlow {
         act(root, ticketNo, "rate", "\"stars\":4,\"comment\":\"Fast\"").andExpect(status().isOk()).andExpect(jsonPath("$.rating.stars").value(4)).andExpect(jsonPath("$.rating.comment").value("Fast"));
         act(root, ticketNo, "rate", "\"stars\":1").andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value("This ticket has its stars already."));
         arif.get("/tickets/" + ticketNo).andExpect(jsonPath("$.rating.stars").value(4));
+    }
+
+    /** The stars are about the work inside the office. Datasoft must not read them when the ticket comes later (4.4). */
+    @Test
+    void starsForInsideWorkStayInside() throws Exception {
+        String ticketNo = solvedInside();
+        act(boss, ticketNo, "confirm-close", "");
+        act(root, ticketNo, "rate", "\"stars\":2,\"comment\":\"Imran came late\"").andExpect(status().isOk());
+        act(root, ticketNo, "reopen", "\"reason\":\"Again\"");
+        clock.forward(java.time.Duration.ofMinutes(5));
+        act(boss, ticketNo, "send-to-datasoft", "\"productId\":" + product.getId()).andExpect(status().isOk());
+        act(sadia, ticketNo, "route-to-pm", "\"teamId\":" + team + ",\"pmId\":" + pm.getId()).andExpect(status().isOk());
+        act(arif, ticketNo, "plan", "\"priority\":\"HIGH\",\"developerIds\":[" + developer.getId() + "]").andExpect(status().isOk());
+        for (Browser datasoft : List.of(sadia, arif, logIn(developer), logIn(datasoftAdmin))) {
+            for (String part : List.of("", "/history", "/tracking")) {
+                // A developer has no right to read the full history, and gets 403 there.
+                datasoft.get("/tickets/" + ticketNo + part).andExpect(content().string(not(containsString("Imran came late"))));
+            }
+            datasoft.get("/tickets/" + ticketNo).andExpect(status().isOk()).andExpect(jsonPath("$.rating").isEmpty());
+        }
+        boss.get("/tickets/" + ticketNo).andExpect(jsonPath("$.rating.stars").value(2));
     }
 
     @Test
@@ -294,7 +383,7 @@ class FinishTest extends TicketFlow {
     @Test
     void anotherRootUserCannotAnswer() throws Exception {
         String ticketNo = solvedInside();
-        Browser colleague = logIn(person(com.datasoft.uir.user.Role.ROOT_USER, client));
+        Browser colleague = logIn(person(Role.ROOT_USER, client));
         for (String action : List.of("feedback-works", "feedback-not-working", "reopen", "rate")) {
             act(colleague, ticketNo, action, "\"reason\":\"x\",\"stars\":1").andExpect(status().isNotFound());
         }

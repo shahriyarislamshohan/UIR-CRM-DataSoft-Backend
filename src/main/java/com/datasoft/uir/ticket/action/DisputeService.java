@@ -76,7 +76,8 @@ public class DisputeService {
             if (owner == ProblemOwner.DATASOFT) {
                 resolve(dispute, ProblemOwner.DATASOFT, note.strip(), step.actor, step.now);
                 step.history(Visibility.BOTH, new Texts("Checked again. It is from the side of Datasoft", null, "Checked again. It is from our side: " + note.strip(), null));
-                if (!dispute.isContinueWork() || ticket.getPm() == null) {
+                boolean finished = ticket.getStatus() == TicketStatus.SOLVED || ticket.getStatus() == TicketStatus.CLOSED;
+                if (!finished && (!dispute.isContinueWork() || ticket.getPm() == null)) {
                     handing.giveToPm(step, dispute.getRecheckPm(), "It is ours: " + ticket.getTicketNo(), false);
                     step.waitsAgain();
                 } else {

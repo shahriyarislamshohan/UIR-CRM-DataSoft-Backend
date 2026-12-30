@@ -15,6 +15,8 @@ import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.AppUserRepository;
 import com.datasoft.uir.user.Backups;
+import com.datasoft.uir.user.Role;
+import com.datasoft.uir.user.UserStatus;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Optional;
@@ -155,8 +157,24 @@ class Handing {
         step.needs(admin, title, priority == Priority.CRITICAL);
     }
 
-    boolean isOnLeave(AppUser user) {
-        return users.isOnLeave(user.getId(), backups.today());
+    AppUser someAdministrator() {
+        List<AppUser> all = users.others(0, Role.DATASOFT_ADMIN, null, UserStatus.ACTIVE);
+        return all.stream().filter(user -> !users.isOnLeave(user.getId(), backups.today())).findFirst().or(() -> all.stream().findFirst())
+                // Someone could turn this account off at the same moment.
+                .flatMap(user -> users.hold(user.getId())).filter(user -> user.getStatus() == UserStatus.ACTIVE)
+                .orElseThrow(() -> broken("There is no active Datasoft Administrator."));
+    }
+
+    /** Holds the account, so nobody can turn it off before the ticket is saved. Empty when it is off already, or null. */
+    Optional<AppUser> stillActive(AppUser user) {
+        return user == null ? Optional.empty() : users.hold(user.getId()).filter(found -> found.getStatus() == UserStatus.ACTIVE);
+    }
+
+    /** When someone was turned off, only their open tickets got a new person. A closed ticket can come back later. */
+    void needsAnalyzer(Ticket ticket) {
+        if (stillAnalyzer(ticket).isEmpty() && coverage.mainAnalyzer(ticket.getClient().getId()).isPresent()) {
+            ticket.setAnalyzer(mainAnalyzer(ticket));
+        }
     }
 
     /** The work is done, and the client must check it. The same for both sides. */

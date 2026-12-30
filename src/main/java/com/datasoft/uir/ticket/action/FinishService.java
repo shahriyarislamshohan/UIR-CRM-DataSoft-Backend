@@ -3,6 +3,8 @@ package com.datasoft.uir.ticket.action;
 import com.datasoft.uir.common.settings.Setting;
 import com.datasoft.uir.common.settings.SettingsService;
 import com.datasoft.uir.deadline.DeadlineService;
+import com.datasoft.uir.dispute.ProblemOwner;
+import com.datasoft.uir.dispute.TicketDisputeRepository;
 import com.datasoft.uir.ticket.action.ActionRunner.Ask;
 import com.datasoft.uir.ticket.domain.CloseReason;
 import com.datasoft.uir.ticket.domain.ReporterFeedback;
@@ -34,16 +36,18 @@ public class FinishService {
     private final DeadlineService deadlines;
     private final AppUserRepository users;
     private final SettingsService settings;
+    private final TicketDisputeRepository disputes;
     private final EntityManager em;
 
     public FinishService(ActionRunner runner, Handing handing, Developers developers, DeadlineService deadlines, AppUserRepository users,
-            SettingsService settings, EntityManager em) {
+            SettingsService settings, TicketDisputeRepository disputes, EntityManager em) {
         this.runner = runner;
         this.handing = handing;
         this.developers = developers;
         this.deadlines = deadlines;
         this.users = users;
         this.settings = settings;
+        this.disputes = disputes;
         this.em = em;
     }
 
@@ -125,6 +129,13 @@ public class FinishService {
         return ticket.getRoute() == TicketRoute.INTERNAL ? Visibility.CLIENT : Visibility.BOTH;
     }
 
+    private void toTheSupervisor(Step step, String title) {
+        Ticket ticket = step.ticket;
+        handing.stillActive(ticket.getSupervisor()).ifPresentOrElse(supervisor -> step.needs(supervisor, title),
+                () -> users.others(0, Role.CLIENT_ADMIN, ticket.getClient().getId(), UserStatus.ACTIVE)
+                        .forEach(admin -> step.needs(admin, "Please choose a supervisor: " + ticket.getTicketNo())));
+    }
+
     /** To the side that solved it last (5.6). A rejected ticket never left the office, so it goes to the supervisor. */
     private void goBack(Step step, String text) {
         Ticket ticket = step.ticket;
@@ -137,20 +148,31 @@ public class FinishService {
         ticket.setClosedAt(null);
         // The old deadline is over already. This clears the priority, because it is planned again.
         deadlines.cancel(ticket, step.now);
+        boolean clientSolvesIt = disputes.ofTicket(ticket.getId()).filter(dispute -> dispute.getFinalOwner() == ProblemOwner.CLIENT).isPresent();
+        if (clientSolvesIt && ticket.getRoute() != TicketRoute.INTERNAL) {
+            // The decision of both administrators counts more than who solved it last (5.4 and 5.5).
+            handing.backToTheClient(step);
+            toTheSupervisor(step, title);
+            step.inform(ticket.getAnalyzer(), title);
+            return;
+        }
+        if (ticket.getRoute() != TicketRoute.INTERNAL) {
+            handing.needsAnalyzer(ticket);
+        }
         switch (ticket.getRoute()) {
             case INTERNAL -> {
                 ticket.setInternalSolver(null);
                 ticket.setInternalStartedAt(null);
                 step.moveTo(TicketStatus.IN_REVIEW);
-                step.needs(ticket.getSupervisor(), title);
+                toTheSupervisor(step, title);
             }
             case DATASOFT_DEV -> {
                 // The PM plans it again, maybe with other developers.
                 developers.active(ticket).forEach(work -> work.setEndedAt(step.now));
                 step.moveTo(TicketStatus.WITH_DATASOFT);
-                step.needs(ticket.getPm(), title);
+                handing.stillActive(ticket.getPm()).ifPresentOrElse(pm -> step.needs(pm, title), () -> handing.giveToPm(step, null, title, false));
             }
-            case DATASOFT_GENERAL -> handing.startGeneral(step, ticket.getGeneralAdmin(), title);
+            case DATASOFT_GENERAL -> handing.startGeneral(step, handing.stillActive(ticket.getGeneralAdmin()).orElseGet(handing::someAdministrator), title);
         }
         if (ticket.getRoute() != TicketRoute.INTERNAL) {
             step.inform(ticket.getSupervisor(), title);
