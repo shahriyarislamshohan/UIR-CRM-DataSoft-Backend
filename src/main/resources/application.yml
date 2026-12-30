@@ -31,22 +31,17 @@ spring:
   servlet.multipart:
     max-file-size: 20MB
     max-request-size: 25MB
-  # Templates (emails) come in phase 2.
-  thymeleaf.check-template-location: false
   mail:
     host: ${MAIL_HOST:localhost}
     port: ${MAIL_SMTP_PORT}
+    # Without these, one dead mail server stops all emails.
+    properties.mail.smtp: { connectiontimeout: 10000, timeout: 10000, writetimeout: 10000 }
 server:
   address: 127.0.0.1
   port: ${BACKEND_PORT}
   # Only the Express server on this computer may tell the real address of the user.
   request.header.forwarded.strategy: web-server
   tomcat.remoteip.internal-proxies: "127\\.0\\.0\\.1|0:0:0:0:0:0:0:1|::1"
-  servlet.session.cookie:
-    name: UIR_SESSION
-    http-only: true
-    secure: true
-    same-site: strict
 management:
   endpoints:
     web:
@@ -58,6 +53,10 @@ management:
 uir:
   base-url: ${UIR_BASE_URL}
   storage-dir: ${UIR_STORAGE_DIR}
+  secret-key: ${UIR_SECRET_KEY}
+  first-admin-email: ${UIR_FIRST_ADMIN_EMAIL:}
+  mail-from: ${UIR_MAIL_FROM}
+  jobs-enabled: true
 # The API file is only for developers. The profiles dev and test turn it on.
 springdoc:
   api-docs:

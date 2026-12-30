@@ -6,6 +6,8 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "Please check the form"),
     NOT_LOGGED_IN(HttpStatus.UNAUTHORIZED, "Please log in"),
+    WRONG_LOGIN(HttpStatus.UNAUTHORIZED, "Please try again"),
+    ACCOUNT_LOCKED(HttpStatus.FORBIDDEN, "This account is locked"),
     FORBIDDEN(HttpStatus.FORBIDDEN, "Not allowed"),
     NOT_FOUND(HttpStatus.NOT_FOUND, "Not found"),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "Not possible here"),
@@ -21,6 +23,8 @@ public enum ErrorCode {
     PRODUCT_NOT_SUPPORTED(HttpStatus.UNPROCESSABLE_CONTENT, "Datasoft does not support this product"),
     CLIENT_NOT_READY(HttpStatus.UNPROCESSABLE_CONTENT, "The client is not ready"),
     DISPUTE_DECIDED(HttpStatus.UNPROCESSABLE_CONTENT, "This was already decided"),
+    WRONG_CODE(HttpStatus.UNPROCESSABLE_CONTENT, "Wrong or old code"),
+    LINK_EXPIRED(HttpStatus.UNPROCESSABLE_CONTENT, "This link has expired"),
     TOO_MANY_TRIES(HttpStatus.TOO_MANY_REQUESTS, "Too many tries"),
     SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong"),
     NOT_BUILT_YET(HttpStatus.NOT_IMPLEMENTED, "Not ready yet");

@@ -86,6 +86,11 @@ public class AppUser {
     @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
     private Instant updatedAt;
 
+    /** Only an active person of an active company may use UIR. */
+    public boolean mayLogIn() {
+        return status == UserStatus.ACTIVE && (client == null || client.isActive());
+    }
+
     public Long getId() {
         return id;
     }

@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head><meta charset="UTF-8"><title>Your UIR account is locked</title></head>
+<body style="margin:0;padding:32px 16px;background:#E9F1F6;color:#0E2233;font:16px/1.5 Figtree,Segoe UI,Arial,sans-serif">
+<div style="max-width:480px;margin:0 auto;padding:28px 30px;border-radius:20px;background:#FFFFFF">
+<p style="margin:0 0 16px;font-weight:700">Universal Issue Register</p>
+<p>Hello <span th:text="${name}">Name</span>,</p>
+<p>The password for your account was wrong too many times, so the account is locked. You can log in again at <span th:text="${until}">10:57 am</span>.</p>
+<p>If it was not you, please choose "Forgot Password?" on the login page and set a new password.</p>
+</div>
+</body>
+</html>

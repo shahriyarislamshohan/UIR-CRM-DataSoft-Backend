@@ -30,7 +30,9 @@ public class ApiErrorHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler
     ResponseEntity<ProblemDetail> expected(ApiException error) {
-        return answer(error.code(), error.getMessage(), List.of());
+        ProblemDetail problem = problem(error.code(), error.getMessage(), List.of());
+        problem.setTitle(error.title());
+        return ResponseEntity.status(error.code().status()).body(problem);
     }
 
     @ExceptionHandler

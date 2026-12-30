@@ -6,3 +6,10 @@ spring:
     clean-disabled: false
 
 springdoc.api-docs.enabled: true
+
+uir:
+  base-url: http://localhost:14270
+  secret-key: only-for-tests-only-for-tests-only-for-tests
+  first-admin-email: ""
+  mail-from: uir@example.com
+  jobs-enabled: false

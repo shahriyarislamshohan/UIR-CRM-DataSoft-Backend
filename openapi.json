@@ -951,20 +951,6 @@
         "required" : [ "expectedVersion" ],
         "type" : "object"
       },
-      "CsrfToken" : {
-        "properties" : {
-          "headerName" : {
-            "type" : "string"
-          },
-          "parameterName" : {
-            "type" : "string"
-          },
-          "token" : {
-            "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
       "CurrentUserView" : {
         "properties" : {
           "clientName" : {
@@ -981,6 +967,10 @@
           },
           "id" : {
             "format" : "int64",
+            "type" : "integer"
+          },
+          "idleMinutes" : {
+            "format" : "int32",
             "type" : "integer"
           },
           "permissions" : {
@@ -1625,7 +1615,7 @@
         "type" : "object"
       },
       "ErrorCode" : {
-        "enum" : [ "INVALID_INPUT", "NOT_LOGGED_IN", "FORBIDDEN", "NOT_FOUND", "METHOD_NOT_ALLOWED", "ACTION_NOT_ALLOWED", "STALE_TICKET", "STALE_DATA", "TICKET_CLOSED", "REOPEN_WINDOW_PASSED", "PRODUCT_HAS_TEAM", "FILE_TOO_LARGE", "UNSUPPORTED_TYPE", "RULE_BROKEN", "PRODUCT_NOT_SUPPORTED", "CLIENT_NOT_READY", "DISPUTE_DECIDED", "TOO_MANY_TRIES", "SERVER_ERROR", "NOT_BUILT_YET" ],
+        "enum" : [ "INVALID_INPUT", "NOT_LOGGED_IN", "WRONG_LOGIN", "ACCOUNT_LOCKED", "FORBIDDEN", "NOT_FOUND", "METHOD_NOT_ALLOWED", "ACTION_NOT_ALLOWED", "STALE_TICKET", "STALE_DATA", "TICKET_CLOSED", "REOPEN_WINDOW_PASSED", "PRODUCT_HAS_TEAM", "FILE_TOO_LARGE", "UNSUPPORTED_TYPE", "RULE_BROKEN", "PRODUCT_NOT_SUPPORTED", "CLIENT_NOT_READY", "DISPUTE_DECIDED", "WRONG_CODE", "LINK_EXPIRED", "TOO_MANY_TRIES", "SERVER_ERROR", "NOT_BUILT_YET" ],
         "type" : "string"
       },
       "ExportFormat" : {
@@ -1936,6 +1926,10 @@
             "format" : "uuid",
             "type" : "string"
           },
+          "codeMinutes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "sentTo" : {
             "type" : "string"
           }
@@ -2017,12 +2011,9 @@
       "NewPasswordRequest" : {
         "properties" : {
           "password" : {
-            "maxLength" : 72,
-            "minLength" : 10,
             "type" : "string"
           }
         },
-        "required" : [ "password" ],
         "type" : "object"
       },
       "NewUserRequest" : {
@@ -5295,14 +5286,6 @@
     "/api/v1/csrf" : {
       "get" : {
         "operationId" : "csrf",
-        "parameters" : [ {
-          "in" : "query",
-          "name" : "token",
-          "required" : true,
-          "schema" : {
-            "$ref" : "#/components/schemas/CsrfToken"
-          }
-        } ],
         "responses" : {
           "204" : {
             "description" : "No Content"

@@ -1,8 +1,13 @@
 package com.datasoft.uir.auth;
 
-import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
-
+import com.datasoft.uir.auth.TryLimiter.Kind;
+import com.datasoft.uir.common.settings.Setting;
+import com.datasoft.uir.common.settings.SettingsService;
+import com.datasoft.uir.user.AppUser;
+import com.datasoft.uir.user.AppUserRepository;
 import com.datasoft.uir.user.Role;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -11,6 +16,8 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,61 +32,97 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class AuthController {
 
+    private final LoginService logins;
+    private final PasswordLinks links;
+    private final Sessions sessions;
+    private final TryLimiter limiter;
+    private final AppUserRepository users;
+    private final SettingsService settings;
+    private final TaskExecutor background;
+
+    public AuthController(LoginService logins, PasswordLinks links, Sessions sessions, TryLimiter limiter, AppUserRepository users,
+            SettingsService settings, @Qualifier("applicationTaskExecutor") TaskExecutor background) {
+        this.logins = logins;
+        this.links = links;
+        this.sessions = sessions;
+        this.limiter = limiter;
+        this.users = users;
+        this.settings = settings;
+        this.background = background;
+    }
+
     @PostMapping("/auth/login")
-    LoginStarted login(@Valid @RequestBody LoginRequest request) {
-        throw notBuiltYet();
+    LoginStarted login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
+        return logins.checkPassword(request.email(), request.password(), http.getRemoteAddr());
     }
 
     @PostMapping("/auth/verify")
-    CurrentUserView verifyCode(@Valid @RequestBody CodeRequest request) {
-        throw notBuiltYet();
+    CurrentUserView verifyCode(@Valid @RequestBody CodeRequest request, HttpServletRequest http, HttpServletResponse response) {
+        CurrentUser user = logins.checkCode(request.challengeId(), request.code(), http.getRemoteAddr());
+        sessions.start(user, http, response);
+        return view(user);
     }
 
     @PostMapping("/auth/resend")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void resendCode(@Valid @RequestBody ResendRequest request) {
-        throw notBuiltYet();
+    void resendCode(@Valid @RequestBody ResendRequest request, HttpServletRequest http) {
+        logins.sendCodeAgain(request.challengeId(), http.getRemoteAddr());
     }
 
     @PostMapping("/auth/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void logout() {
-        throw notBuiltYet();
+    void logout(HttpServletRequest http, HttpServletResponse response) {
+        sessions.logOut(http, response);
     }
 
     @GetMapping("/auth/me")
-    CurrentUserView me() {
-        throw notBuiltYet();
+    CurrentUserView me(@Me CurrentUser user) {
+        return view(user);
     }
 
     @PostMapping("/auth/forgot-password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
-        throw notBuiltYet();
+    void forgotPassword(@Valid @RequestBody ForgotPasswordRequest request, HttpServletRequest http) {
+        limiter.countIp(Kind.FORGOT_PASSWORD, http.getRemoteAddr());
+        limiter.countAccount(Kind.FORGOT_PASSWORD, LoginService.normal(request.email()));
+        // Later and not now, so the time of the answer does not show if the email exists.
+        background.execute(() -> links.forgot(request.email()));
     }
 
     @GetMapping("/auth/tokens/{token}")
-    TokenView checkToken(@PathVariable String token) {
-        throw notBuiltYet();
+    TokenView checkToken(@PathVariable String token, HttpServletRequest http) {
+        limiter.countIp(Kind.LINK, http.getRemoteAddr());
+        return links.check(token);
     }
 
     @PostMapping("/auth/tokens/{token}/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void setPassword(@PathVariable String token, @Valid @RequestBody NewPasswordRequest request) {
-        throw notBuiltYet();
+    void setPassword(@PathVariable String token, @Valid @RequestBody NewPasswordRequest request, HttpServletRequest http) {
+        limiter.countIp(Kind.LINK, http.getRemoteAddr());
+        // After the commit: the person can log in at once, also after many wrong tries.
+        limiter.forget(links.setPassword(token, request.password(), http.getRemoteAddr()));
     }
 
     @PostMapping("/auth/tokens/{token}/renew")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void renewToken(@PathVariable String token) {
-        throw notBuiltYet();
+    void renewToken(@PathVariable String token, HttpServletRequest http) {
+        limiter.countIp(Kind.FORGOT_PASSWORD, http.getRemoteAddr());
+        limiter.countAccount(Kind.LINK, token);
+        links.renew(token);
+    }
+
+    private CurrentUserView view(CurrentUser current) {
+        AppUser user = users.findWithClient(current.id()).orElseThrow();
+        return new CurrentUserView(user.getId(), user.getFullName(), user.getEmail(), user.getRole(), user.getRole().label(),
+                user.getClient() == null ? null : user.getClient().getName(), current.permissions(), "/",
+                settings.number(Setting.SESSION_IDLE_MINUTES));
     }
 
     record LoginRequest(@NotBlank @Email @Size(max = 190) String email, @NotBlank @Size(max = 200) String password) {
     }
 
     /** The address is half hidden, for example n•••@example.com. */
-    record LoginStarted(UUID challengeId, String sentTo) {
+    record LoginStarted(UUID challengeId, String sentTo, int codeMinutes) {
     }
 
     record CodeRequest(@NotNull UUID challengeId, @NotNull @Pattern(regexp = "\\d{6}") String code) {
@@ -91,14 +134,14 @@ public class AuthController {
     record ForgotPasswordRequest(@NotBlank @Email @Size(max = 190) String email) {
     }
 
-    record NewPasswordRequest(@NotBlank @Size(min = 10, max = 72) String password) {
+    record NewPasswordRequest(@GoodPassword String password) {
     }
 
     record TokenView(boolean usable, TokenPurpose purpose) {
     }
 
-    /** clientName is null for Datasoft people. */
+    /** clientName is null for Datasoft people. After idleMinutes without a request, the session is over. */
     record CurrentUserView(long id, String fullName, String email, Role role, String roleLabel, String clientName,
-            List<String> permissions, String homePage) {
+            List<String> permissions, String homePage, int idleMinutes) {
     }
 }
