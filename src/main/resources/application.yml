@@ -7,7 +7,11 @@ spring:
     username: ${DB_APP_USER}
     password: ${DB_APP_PASSWORD}
     # When the database is down, people get an error after 5 seconds, not after 30.
-    hikari.connection-timeout: 5000
+    hikari:
+      connection-timeout: 5000
+      # The normal level of MySQL also locks the space next to a row, so two different people could block each other. With this
+      # level, only the rows themselves are locked, and every query reads what is saved at that moment.
+      transaction-isolation: TRANSACTION_READ_COMMITTED
   flyway:
     url: ${spring.datasource.url}
     user: ${DB_OWNER_USER}

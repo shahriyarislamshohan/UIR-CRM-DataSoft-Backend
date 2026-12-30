@@ -181,6 +181,21 @@ class LoginTest extends FlowTest {
         assertThat(most.get()).isEqualTo(1);
     }
 
+    /** Different people must never block each other. MySQL would lock the space next to a row too, with its normal isolation level. */
+    @Test
+    void manyPeopleLogInAtTheSameMoment() throws Exception {
+        for (int round = 0; round < 4; round++) {
+            List<Callable<Object>> logins = new ArrayList<>();
+            for (int i = 0; i < 10; i++) {
+                AppUser user = person(Role.DEVELOPER, null);
+                Browser other = new Browser();
+                other.get("/csrf");
+                logins.add(() -> password(other, user.getEmail(), PASSWORD).andReturn().getResponse().getStatus());
+            }
+            assertThat(together(logins)).containsOnly(200);
+        }
+    }
+
     @Test
     void theSameCodeAtTheSameMomentWorksOnlyOnce() throws Exception {
         AppUser user = person(Role.DEVELOPER, null);

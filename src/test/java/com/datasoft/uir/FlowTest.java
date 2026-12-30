@@ -102,7 +102,10 @@ public abstract class FlowTest extends IntegrationTest {
     }
 
     private String lastMatch(String email, Pattern pattern) {
-        outbox.run();
+        // The job sends only some emails in one run, and other tests can leave many.
+        for (int run = 0; run < 10; run++) {
+            outbox.run();
+        }
         List<TestMail.Mail> mails = mail.to(email);
         for (int i = mails.size() - 1; i >= 0; i--) {
             Matcher matcher = pattern.matcher(mails.get(i).html());
