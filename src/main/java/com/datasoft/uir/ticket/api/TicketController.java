@@ -2,10 +2,16 @@ package com.datasoft.uir.ticket.api;
 
 import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
 
+import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.auth.Me;
 import com.datasoft.uir.common.paging.PageQuery;
 import com.datasoft.uir.common.paging.PageResponse;
 import com.datasoft.uir.dispute.ProblemOwner;
 import com.datasoft.uir.file.FileView;
+import com.datasoft.uir.ticket.action.SubmitService;
+import com.datasoft.uir.ticket.action.SubmitService.NewTicket;
+import com.datasoft.uir.ticket.action.TicketActionService;
+import com.datasoft.uir.ticket.action.TicketActionService.Ask;
 import com.datasoft.uir.ticket.domain.Priority;
 import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.ticket.domain.Visibility;
@@ -34,39 +40,65 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class TicketController {
 
+    private final TicketReads reads;
+    private final Drafts drafts;
+    private final SubmitService submits;
+    private final TicketActionService actions;
+
+    TicketController(TicketReads reads, Drafts drafts, SubmitService submits, TicketActionService actions) {
+        this.reads = reads;
+        this.drafts = drafts;
+        this.submits = submits;
+        this.actions = actions;
+    }
+
+    /** Products and supervisor for the form "Report a Problem". */
+    @GetMapping("/ticket-form")
+    NewTicketForm newTicketForm(@Me CurrentUser me) {
+        return reads.newTicketForm(me);
+    }
+
+    @GetMapping("/ticket-drafts/{id}")
+    DraftView draft(@Me CurrentUser me, @PathVariable long id) {
+        return drafts.get(me, id);
+    }
+
     @GetMapping("/ticket-drafts")
-    PageResponse<DraftView> drafts(@Valid @ParameterObject PageQuery paging) {
-        throw notBuiltYet();
+    PageResponse<DraftView> drafts(@Me CurrentUser me, @Valid @ParameterObject PageQuery paging) {
+        return drafts.list(me, paging);
     }
 
     @PostMapping("/ticket-drafts")
-    DraftView addDraft(@Valid @RequestBody DraftRequest request) {
-        throw notBuiltYet();
+    DraftView addDraft(@Me CurrentUser me, @Valid @RequestBody DraftRequest request) {
+        return drafts.add(me, request);
     }
 
     @PutMapping("/ticket-drafts/{id}")
-    DraftView changeDraft(@PathVariable long id, @Valid @RequestBody DraftRequest request) {
-        throw notBuiltYet();
+    DraftView changeDraft(@Me CurrentUser me, @PathVariable long id, @Valid @RequestBody DraftRequest request) {
+        return drafts.change(me, id, request);
     }
 
     @DeleteMapping("/ticket-drafts/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void deleteDraft(@PathVariable long id) {
-        throw notBuiltYet();
+    void deleteDraft(@Me CurrentUser me, @PathVariable long id) {
+        drafts.delete(me, id);
     }
 
     @GetMapping("/tickets/similar")
-    List<SimilarTicket> similarTickets(@RequestParam Long productId, @RequestParam String text) {
-        throw notBuiltYet();
+    List<SimilarTicket> similarTickets(@Me CurrentUser me, @RequestParam Long productId, @RequestParam String text) {
+        return reads.similar(me, productId, text);
     }
 
     @PostMapping("/tickets")
-    TicketView submit(@Valid @RequestBody SubmitRequest request) {
-        throw notBuiltYet();
+    TicketView submit(@Me CurrentUser me, @Valid @RequestBody SubmitRequest request) {
+        String ticketNo = submits.submit(me, new NewTicket(request.productId(), request.title(), request.description(), request.urgency(),
+                request.issueStartedAt(), request.fileIds(), request.draftId(), request.linkedTicketNo()));
+        return reads.ticket(me, ticketNo);
     }
 
     @GetMapping("/tickets")
     PageResponse<TicketRow> tickets(
+            @Me CurrentUser me,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) List<TicketStatus> status,
             @RequestParam(required = false) List<Priority> priority,
@@ -78,22 +110,28 @@ public class TicketController {
             @RequestParam(required = false) Boolean general,
             @RequestParam(required = false) TicketSort sort,
             @Valid @ParameterObject PageQuery paging) {
-        throw notBuiltYet();
+        return reads.list(me, new TicketFilter(q, status, priority, productId, clientId, from, to, late, general), sort, paging);
     }
 
     @GetMapping("/tickets/{ticketNo}")
-    TicketView ticket(@PathVariable String ticketNo) {
-        throw notBuiltYet();
+    TicketView ticket(@Me CurrentUser me, @PathVariable String ticketNo) {
+        return reads.ticket(me, ticketNo);
+    }
+
+    /** People and dates to choose from, for the actions that this person may do now. */
+    @GetMapping("/tickets/{ticketNo}/choices")
+    TicketChoices choices(@Me CurrentUser me, @PathVariable String ticketNo) {
+        return reads.choices(me, ticketNo);
     }
 
     @GetMapping("/tickets/{ticketNo}/tracking")
-    TrackingView tracking(@PathVariable String ticketNo) {
-        throw notBuiltYet();
+    TrackingView tracking(@Me CurrentUser me, @PathVariable String ticketNo) {
+        return reads.tracking(me, ticketNo);
     }
 
     @GetMapping("/tickets/{ticketNo}/history")
-    PageResponse<HistoryLine> history(@PathVariable String ticketNo, @Valid @ParameterObject PageQuery paging) {
-        throw notBuiltYet();
+    PageResponse<HistoryLine> history(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @ParameterObject PageQuery paging) {
+        return reads.history(me, ticketNo, paging);
     }
 
     @GetMapping("/tickets/{ticketNo}/datasoft-preview")
@@ -112,8 +150,9 @@ public class TicketController {
     }
 
     @PostMapping("/tickets/{ticketNo}/notes")
-    TicketView addNote(@PathVariable String ticketNo, @Valid @RequestBody NoteRequest request) {
-        throw notBuiltYet();
+    TicketView addNote(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody NoteRequest request) {
+        actions.addNote(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.visibility(), request.text());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/dispute/ask-pm")
@@ -161,11 +200,35 @@ public class TicketController {
             Instant issueStartedAt, @Size(max = 10) List<@NotNull Long> fileIds) {
     }
 
+    record ProductChoice(long id, @NotNull String name) {
+    }
+
+    /** supervisorName is null when the administrator has not chosen one. Then nothing can be submitted. */
+    record NewTicketForm(List<ProductChoice> products, String supervisorName) {
+    }
+
+    record TicketFilter(String q, List<TicketStatus> status, List<Priority> priority, Long productId, Long clientId, LocalDate from, LocalDate to,
+            Boolean late, Boolean general) {
+    }
+
+    /** isBackup: stands in for the supervisor during leave days. */
+    record PersonChoice(long id, @NotNull String fullName, int openTasks, boolean isBackup) {
+    }
+
+    /** within is a text such as "Within 2 hours". Both are null for LOW, because a person picks the date. */
+    record DeadlineChoice(@NotNull Priority priority, String within, Instant dueAt) {
+    }
+
+    record TicketChoices(List<PersonChoice> solvers, List<PersonChoice> supervisors, boolean supervisorIsOnLeave, List<DeadlineChoice> deadlines) {
+    }
+
     record DraftView(long id, Long productId, String title, String description, Priority urgency, Instant issueStartedAt, List<FileView> files,
             Instant updatedAt) {
     }
 
-    record SimilarTicket(String ticketNo, String title, TicketStatus status, boolean canOpen) {
+    /** Never has the name of the person who wrote it. */
+    record SimilarTicket(@NotNull String ticketNo, @NotNull String title, @NotNull TicketStatus status, @NotNull Priority priority,
+            @NotNull Instant submittedAt, boolean canOpen) {
     }
 
     record SubmitRequest(@NotNull Long productId, @NotBlank @Size(max = 200) String title, @NotBlank @Size(max = 10000) String description,
@@ -178,15 +241,15 @@ public class TicketController {
         TODO
     }
 
-    record TrackingStep(String label, StepState state, Instant at) {
+    record TrackingStep(@NotNull String label, @NotNull StepState state, Instant at) {
     }
 
-    record TrackingView(String ticketNo, String title, TicketStatus status, String withNow, Instant dueAt, boolean clockStopped,
-            List<TrackingStep> steps, List<HistoryLine> updates) {
+    record TrackingView(@NotNull String ticketNo, @NotNull String title, @NotNull TicketStatus status, @NotNull String withNow, Instant dueAt,
+            boolean clockStopped, boolean late, boolean nearDeadline, List<TrackingStep> steps, List<HistoryLine> updates) {
     }
 
     /** actorName and message are already safe for the person who reads them. */
-    record HistoryLine(Instant at, String actorName, String message, TicketStatus fromStatus, TicketStatus toStatus) {
+    record HistoryLine(@NotNull Instant at, @NotNull String actorName, @NotNull String message, TicketStatus fromStatus, @NotNull TicketStatus toStatus) {
     }
 
     /** Exactly what Datasoft gets. */
@@ -202,7 +265,8 @@ public class TicketController {
     record DeadlineSuggestion(Priority priority, Instant dueAt) {
     }
 
-    record NoteRequest(@NotNull Long expectedVersion, @NotNull Visibility visibility, @NotBlank @Size(max = 5000) String text) {
+    record NoteRequest(@NotNull Long expectedVersion, @NotNull Visibility visibility, @NotBlank @Size(max = 5000) String text,
+            @Size(max = 1000) String adminReason) {
     }
 
     record AskPmRequest(@NotNull Long expectedVersion, @NotNull Long pmId) {

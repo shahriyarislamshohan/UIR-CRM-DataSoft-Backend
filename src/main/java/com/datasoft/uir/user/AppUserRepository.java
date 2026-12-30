@@ -60,6 +60,15 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
     @Query("SELECT u FROM AppUser u WHERE u.backupUser.id = :backupId")
     List<AppUser> withBackup(long backupId);
 
+    /** The person who stands in today, when this one is on leave. */
+    @Query("""
+            SELECT b FROM AppUser u JOIN u.backupUser b WHERE u.id = :userId AND b.role = u.role AND b.status = 'ACTIVE'
+              AND EXISTS (SELECT 1 FROM UserLeave l WHERE l.user.id = u.id AND l.startDate <= :today AND l.endDate >= :today)""")
+    Optional<AppUser> backupOnLeave(long userId, LocalDate today);
+
+    @Query("SELECT COUNT(l) > 0 FROM UserLeave l WHERE l.user.id = :userId AND l.startDate <= :today AND l.endDate >= :today")
+    boolean isOnLeave(long userId, LocalDate today);
+
     /** Both days count. The same role is needed, because the backup gets the rights of that person. */
     @Query("""
             SELECT u.id FROM AppUser u JOIN AppUser b ON b.id = :backupId

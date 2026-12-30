@@ -1,6 +1,7 @@
 package com.datasoft.uir.ticket;
 
 import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.ticket.action.Texts;
 import com.datasoft.uir.ticket.domain.ActorRole;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketAction;
@@ -13,7 +14,6 @@ import jakarta.validation.constraints.NotNull;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,8 +88,11 @@ public class OpenWork {
         for (Ticket ticket : tickets) {
             TicketAction action = move(ticket, from, to);
             Visibility visibility = from.getClient() == null ? Visibility.DATASOFT : Visibility.CLIENT;
+            String text = "Passed it to " + to.getFullName() + ", because the account of " + from.getFullName() + " was turned off";
+            boolean ofClient = visibility == Visibility.CLIENT;
+            Texts texts = new Texts("Passed it to another person", ofClient ? text : null, ofClient ? null : text, null);
             em.persist(new TicketEvent(ticket, action, ticket.getStatus(), ticket.getStatus(), actor, ActorRole.of(by.role()), visibility,
-                    null, Map.of("reason", "The account was turned off", "from", from.getFullName(), "to", to.getFullName()),
+                    texts.everyone(), texts.privateDetail(null),
                     by.role() == Role.OVERALL_ADMIN, clock.instant()));
         }
     }

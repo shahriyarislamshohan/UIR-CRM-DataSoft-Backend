@@ -2,6 +2,10 @@ package com.datasoft.uir.ticket.api;
 
 import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
 
+import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.auth.Me;
+import com.datasoft.uir.ticket.action.TicketActionService;
+import com.datasoft.uir.ticket.action.TicketActionService.Ask;
 import com.datasoft.uir.ticket.domain.HoldReason;
 import com.datasoft.uir.ticket.domain.Priority;
 import com.datasoft.uir.ticket.domain.TicketStatus;
@@ -21,39 +25,55 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Every step of a ticket (5.2 and 5.3) has its own path and its own record. Built in phases 4, 5, 6 and 8. adminReason is needed only when the Overall Administrator acts for someone else. */
+/** Every step of a ticket (5.2 and 5.3) has its own path and its own record. Built in phases 4, 5, 6 and 8. adminReason is
+ * needed only when the Overall Administrator acts for someone else. The answer is empty when the person may not see the ticket any more. */
 @RestController
 @RequestMapping("/api/v1")
 public class TicketActionController {
 
+    private final TicketActionService actions;
+    private final TicketReads reads;
+
+    TicketActionController(TicketActionService actions, TicketReads reads) {
+        this.actions = actions;
+        this.reads = reads;
+    }
+
     @PostMapping("/tickets/{ticketNo}/actions/start-review")
-    TicketView startReview(@PathVariable String ticketNo, @Valid @RequestBody StartReviewRequest request) {
-        throw notBuiltYet();
+    TicketView startReview(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody StartReviewRequest request) {
+        actions.startReview(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()));
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/ask-reporter")
-    TicketView askReporter(@PathVariable String ticketNo, @Valid @RequestBody AskReporterRequest request) {
-        throw notBuiltYet();
+    TicketView askReporter(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody AskReporterRequest request) {
+        actions.askReporter(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.question());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/answer-reporter")
-    TicketView answerReporter(@PathVariable String ticketNo, @Valid @RequestBody AnswerReporterRequest request) {
-        throw notBuiltYet();
+    TicketView answerReporter(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody AnswerReporterRequest request) {
+        actions.answerReporter(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.answer(), request.fileIds());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/solve-myself")
-    TicketView solveMyself(@PathVariable String ticketNo, @Valid @RequestBody SolveMyselfRequest request) {
-        throw notBuiltYet();
+    TicketView solveMyself(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody SolveMyselfRequest request) {
+        actions.solveMyself(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.priority(), request.dueAt());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/assign-solver")
-    TicketView assignSolver(@PathVariable String ticketNo, @Valid @RequestBody AssignSolverRequest request) {
-        throw notBuiltYet();
+    TicketView assignSolver(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody AssignSolverRequest request) {
+        actions.assignSolver(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.solverId(), request.priority(), request.dueAt(),
+                request.note());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/reject")
-    TicketView reject(@PathVariable String ticketNo, @Valid @RequestBody RejectRequest request) {
-        throw notBuiltYet();
+    TicketView reject(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody RejectRequest request) {
+        actions.reject(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.reason());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/send-to-datasoft")
@@ -62,28 +82,33 @@ public class TicketActionController {
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/start-inside")
-    TicketView startInside(@PathVariable String ticketNo, @Valid @RequestBody StartInsideRequest request) {
-        throw notBuiltYet();
+    TicketView startInside(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody StartInsideRequest request) {
+        actions.startInside(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()));
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/hold-inside")
-    TicketView holdInside(@PathVariable String ticketNo, @Valid @RequestBody HoldInsideRequest request) {
-        throw notBuiltYet();
+    TicketView holdInside(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody HoldInsideRequest request) {
+        actions.holdInside(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.reason());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/resume-inside")
-    TicketView resumeInside(@PathVariable String ticketNo, @Valid @RequestBody ResumeInsideRequest request) {
-        throw notBuiltYet();
+    TicketView resumeInside(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ResumeInsideRequest request) {
+        actions.resumeInside(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()));
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/solve-inside")
-    TicketView solveInside(@PathVariable String ticketNo, @Valid @RequestBody SolveInsideRequest request) {
-        throw notBuiltYet();
+    TicketView solveInside(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody SolveInsideRequest request) {
+        actions.solveInside(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.solutionNote());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/send-back")
-    TicketView sendBack(@PathVariable String ticketNo, @Valid @RequestBody SendBackRequest request) {
-        throw notBuiltYet();
+    TicketView sendBack(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody SendBackRequest request) {
+        actions.sendBack(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.note());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/answer-client")
@@ -127,8 +152,9 @@ public class TicketActionController {
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/reassign-supervisor")
-    TicketView reassignSupervisor(@PathVariable String ticketNo, @Valid @RequestBody ReassignSupervisorRequest request) {
-        throw notBuiltYet();
+    TicketView reassignSupervisor(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ReassignSupervisorRequest request) {
+        actions.reassignSupervisor(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.supervisorId());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/route-to-pm")

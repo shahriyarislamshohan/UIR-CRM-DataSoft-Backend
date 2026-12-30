@@ -1,0 +1,143 @@
+package com.datasoft.uir.deadline;
+
+import com.datasoft.uir.common.error.ApiException;
+import com.datasoft.uir.common.error.ErrorCode;
+import com.datasoft.uir.common.settings.Setting;
+import com.datasoft.uir.common.settings.SettingsService;
+import com.datasoft.uir.ticket.domain.Priority;
+import com.datasoft.uir.ticket.domain.Ticket;
+import com.datasoft.uir.user.AppUser;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** The life of a deadline (6.3). The caller has locked the ticket already: always the ticket first, then its deadline. */
+@Service
+@Transactional(propagation = Propagation.MANDATORY)
+public class DeadlineService {
+
+    private final TicketDeadlineRepository deadlines;
+    private final SlaPolicyRepository policies;
+    private final WorkingHoursRepository hours;
+    private final HolidayRepository holidays;
+    private final SettingsService settings;
+
+    public DeadlineService(TicketDeadlineRepository deadlines, SlaPolicyRepository policies, WorkingHoursRepository hours,
+            HolidayRepository holidays, SettingsService settings) {
+        this.deadlines = deadlines;
+        this.policies = policies;
+        this.hours = hours;
+        this.holidays = holidays;
+        this.settings = settings;
+    }
+
+    /** With the working hours and holidays of now. */
+    public WorkCalendar calendar() {
+        Map<DayOfWeek, WorkCalendar.Hours> week = new EnumMap<>(DayOfWeek.class);
+        hours.findAll().stream().filter(WorkingHours::isIsWorking)
+                .forEach(day -> week.put(DayOfWeek.of(day.getDayOfWeek()), new WorkCalendar.Hours(day.getStartTime(), day.getEndTime())));
+        Set<LocalDate> closed = holidays.findAll().stream().map(Holiday::getHolidayDate).collect(Collectors.toSet());
+        return new WorkCalendar(settings.zone(), week, closed);
+    }
+
+    /** The date that UIR fills in. Empty for LOW: a person chooses the date. */
+    public Optional<Instant> suggest(Priority priority, Instant now) {
+        SlaPolicy policy = policies.findById(priority).orElseThrow();
+        return Optional.ofNullable(policy.getTargetMinutes())
+                .map(minutes -> after(policy.getClockType(), calendar(), now, Duration.ofMinutes(minutes)));
+    }
+
+    /** For the buttons, for example "Within 2 hours". Empty for LOW. */
+    public String within(Priority priority) {
+        SlaPolicy policy = policies.findById(priority).orElseThrow();
+        if (policy.getEnteredValue() == null) {
+            return null;
+        }
+        String unit = policy.getEnteredUnit() == DeadlineUnit.DAYS_WORKING ? "day" : policy.getEnteredUnit() == DeadlineUnit.HOURS_WORKING ? "working hour" : "hour";
+        return "Within " + policy.getEnteredValue() + " " + unit + (policy.getEnteredValue() == 1 ? "" : "s");
+    }
+
+    /** dueAt is null when UIR must work it out. */
+    public TicketDeadline start(Ticket ticket, Priority priority, Instant dueAt, AppUser by, Instant now, String reason) {
+        ClockType clock = policies.findById(priority).orElseThrow().getClockType();
+        Instant due = dueAt == null ? suggest(priority, now).orElseThrow(() -> broken("Please choose a date for a ticket with low priority.")) : dueAt;
+        if (!due.isAfter(now)) {
+            throw broken("The deadline must be in the future.");
+        }
+        WorkCalendar calendar = calendar();
+        Duration target = clock == ClockType.CALENDAR ? Duration.between(now, due) : calendar.workingBetween(now, due);
+        TicketDeadline row = new TicketDeadline();
+        row.setTicket(ticket);
+        row.setCycleNo(deadlines.lastCycle(ticket.getId()) + 1);
+        row.setPriority(priority);
+        row.setClockType(clock);
+        row.setStartedAt(now);
+        row.setRemind50At(notAfter(due, after(clock, calendar, now, target.dividedBy(2))));
+        row.setRemind75At(notAfter(due, after(clock, calendar, now, target.multipliedBy(3).dividedBy(4))));
+        row.setDueAt(due);
+        row.setCreatedBy(by);
+        row.setChangeReason(reason);
+        deadlines.saveAndFlush(row);
+        ticket.setPriority(priority);
+        ticket.setDueAt(due);
+        return row;
+    }
+
+    /** The work is done: in time or not. Without an active deadline, nothing happens. */
+    public void finish(Ticket ticket, Instant now) {
+        end(ticket, now, DeadlineState.MET);
+        ticket.setDueAt(null);
+    }
+
+    /** The ticket goes back, so this deadline does not count any more. */
+    public void cancel(Ticket ticket, Instant now) {
+        end(ticket, now, DeadlineState.CANCELLED);
+        ticket.setDueAt(null);
+        ticket.setPriority(null);
+    }
+
+    private void end(Ticket ticket, Instant now, DeadlineState inTime) {
+        deadlines.lockActive(ticket.getId()).ifPresent(row -> {
+            row.setState(lateAt(row, now) ? DeadlineState.MISSED : inTime);
+            row.setEndedAt(now);
+            deadlines.flush();
+        });
+    }
+
+    /** While the clock is stopped, the time does not run. */
+    public static boolean lateAt(TicketDeadline row, Instant now) {
+        return (row.getPausedAt() == null ? now : row.getPausedAt()).isAfter(row.getDueAt());
+    }
+
+    public static boolean nearAt(TicketDeadline row, Instant now) {
+        return !(row.getPausedAt() == null ? now : row.getPausedAt()).isBefore(row.getRemind75At()) && !lateAt(row, now);
+    }
+
+    /** When a solved ticket closes by itself. */
+    public void startClosing(Ticket ticket, Instant now) {
+        WorkCalendar calendar = calendar();
+        ticket.setCloseRemindAt(calendar.addWorkingDays(now, settings.number(Setting.CLOSE_REMIND_WORKING_DAYS)));
+        ticket.setAutoCloseAt(calendar.addWorkingDays(now, settings.number(Setting.CLOSE_AUTO_WORKING_DAYS)));
+    }
+
+    private static Instant after(ClockType clock, WorkCalendar calendar, Instant start, Duration amount) {
+        return clock == ClockType.CALENDAR ? start.plus(amount) : calendar.addWorking(start, amount);
+    }
+
+    private static Instant notAfter(Instant due, Instant time) {
+        return time.isAfter(due) ? due : time;
+    }
+
+    private static ApiException broken(String detail) {
+        return new ApiException(ErrorCode.RULE_BROKEN, detail);
+    }
+}

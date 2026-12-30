@@ -28,10 +28,13 @@ GET /teams
 GET /teams/{id}
 GET /teams/{id}/workload
 GET /ticket-drafts
+GET /ticket-drafts/{id}
+GET /ticket-form
 GET /tickets
 GET /tickets/similar
 GET /tickets/{ticketNo}
 GET /tickets/{ticketNo}/chats/{channel}/messages
+GET /tickets/{ticketNo}/choices
 GET /tickets/{ticketNo}/datasoft-preview
 GET /tickets/{ticketNo}/deadline-suggestion
 GET /tickets/{ticketNo}/history

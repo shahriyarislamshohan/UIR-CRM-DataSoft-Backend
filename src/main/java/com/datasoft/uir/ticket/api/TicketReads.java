@@ -1,0 +1,326 @@
+package com.datasoft.uir.ticket.api;
+
+import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.client.ClientProductRepository;
+import com.datasoft.uir.common.error.ApiException;
+import com.datasoft.uir.common.error.ErrorCode;
+import com.datasoft.uir.common.paging.PageQuery;
+import com.datasoft.uir.common.paging.PageResponse;
+import com.datasoft.uir.common.settings.SettingsService;
+import com.datasoft.uir.deadline.DeadlineService;
+import com.datasoft.uir.deadline.TicketDeadline;
+import com.datasoft.uir.deadline.TicketDeadlineRepository;
+import com.datasoft.uir.ticket.access.Reader;
+import com.datasoft.uir.ticket.access.TicketAccess;
+import com.datasoft.uir.ticket.action.ActionRules;
+import com.datasoft.uir.ticket.action.Texts;
+import com.datasoft.uir.ticket.api.TicketController.DeadlineChoice;
+import com.datasoft.uir.ticket.api.TicketController.HistoryLine;
+import com.datasoft.uir.ticket.api.TicketController.NewTicketForm;
+import com.datasoft.uir.ticket.api.TicketController.PersonChoice;
+import com.datasoft.uir.ticket.api.TicketController.ProductChoice;
+import com.datasoft.uir.ticket.api.TicketController.SimilarTicket;
+import com.datasoft.uir.ticket.api.TicketController.StepState;
+import com.datasoft.uir.ticket.api.TicketController.TicketChoices;
+import com.datasoft.uir.ticket.api.TicketController.TicketFilter;
+import com.datasoft.uir.ticket.api.TicketController.TicketSort;
+import com.datasoft.uir.ticket.api.TicketController.TrackingStep;
+import com.datasoft.uir.ticket.api.TicketController.TrackingView;
+import com.datasoft.uir.ticket.domain.Priority;
+import com.datasoft.uir.ticket.domain.Ticket;
+import com.datasoft.uir.ticket.domain.TicketAction;
+import com.datasoft.uir.ticket.domain.TicketEventRepository;
+import com.datasoft.uir.ticket.domain.TicketStatus;
+import com.datasoft.uir.ticket.domain.Visibility;
+import com.datasoft.uir.user.AppUser;
+import com.datasoft.uir.user.AppUserRepository;
+import com.datasoft.uir.user.Backups;
+import com.datasoft.uir.user.Role;
+import com.datasoft.uir.user.UserStatus;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Everything that only reads tickets. */
+@Service
+@Transactional(readOnly = true)
+class TicketReads {
+
+    private static final int SHOWN_UPDATES = 50;
+
+    private final TicketAccess access;
+    private final TicketViewMapper mapper;
+    private final ActionRules rules;
+    private final TicketDeadlineRepository deadlineRows;
+    private final DeadlineService deadlines;
+    private final TicketEventRepository events;
+    private final ClientProductRepository products;
+    private final AppUserRepository users;
+    private final Backups backups;
+    private final SettingsService settings;
+    private final EntityManager em;
+    private final JdbcClient jdbc;
+    private final Clock clock;
+
+    TicketReads(TicketAccess access, TicketViewMapper mapper, ActionRules rules, TicketDeadlineRepository deadlineRows, DeadlineService deadlines,
+            TicketEventRepository events, ClientProductRepository products, AppUserRepository users, Backups backups, SettingsService settings,
+            EntityManager em, JdbcClient jdbc, Clock clock) {
+        this.access = access;
+        this.mapper = mapper;
+        this.rules = rules;
+        this.deadlineRows = deadlineRows;
+        this.deadlines = deadlines;
+        this.events = events;
+        this.products = products;
+        this.users = users;
+        this.backups = backups;
+        this.settings = settings;
+        this.em = em;
+        this.jdbc = jdbc;
+        this.clock = clock;
+    }
+
+    TicketView ticket(CurrentUser me, String ticketNo) {
+        Reader reader = access.reader(me);
+        return mapper.view(access.find(reader, ticketNo), reader);
+    }
+
+    /** After an action. null when the person may not see the ticket any more, for example after sending it back. */
+    TicketView afterAction(CurrentUser me, String ticketNo) {
+        Reader reader = access.reader(me);
+        return access.findIfVisible(reader, ticketNo).map(ticket -> mapper.view(ticket, reader)).orElse(null);
+    }
+
+    // ---- list (UC24)
+
+    PageResponse<TicketRow> list(CurrentUser me, TicketFilter filter, TicketSort sort, PageQuery paging) {
+        Reader reader = access.reader(me);
+        Instant now = clock.instant();
+        StringBuilder where = new StringBuilder(" WHERE " + TicketAccess.where(reader));
+        Map<String, Object> values = new HashMap<>();
+        if (filter.q() != null && !filter.q().isBlank()) {
+            where.append(" AND (t.ticketNo LIKE :text ESCAPE '!' OR t.title LIKE :text ESCAPE '!')");
+            values.put("text", "%" + filter.q().strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");
+        }
+        if (filter.status() != null && !filter.status().isEmpty()) {
+            where.append(" AND t.status IN :status");
+            values.put("status", filter.status());
+        }
+        if (filter.priority() != null && !filter.priority().isEmpty()) {
+            where.append(" AND COALESCE(t.priority, t.reportedUrgency) IN :priority");
+            values.put("priority", filter.priority());
+        }
+        if (filter.productId() != null) {
+            where.append(" AND t.clientProduct.id = :product");
+            values.put("product", filter.productId());
+        }
+        if (filter.clientId() != null) {
+            where.append(" AND t.client.id = :client");
+            values.put("client", filter.clientId());
+        }
+        if (filter.from() != null) {
+            where.append(" AND t.submittedAt >= :from");
+            values.put("from", filter.from().atStartOfDay(settings.zone()).toInstant());
+        }
+        if (filter.to() != null) {
+            where.append(" AND t.submittedAt < :to");
+            values.put("to", filter.to().plusDays(1).atStartOfDay(settings.zone()).toInstant());
+        }
+        if (filter.late() != null) {
+            where.append(filter.late() ? " AND " : " AND NOT ")
+                    .append("EXISTS (SELECT 1 FROM TicketDeadline l WHERE l.ticket.id = t.id AND l.state = 'ACTIVE' AND l.dueAt < COALESCE(l.pausedAt, :now))");
+            values.put("now", now);
+        }
+        if (filter.general() != null) {
+            where.append(filter.general() ? " AND t.route = 'DATASOFT_GENERAL'" : " AND t.route <> 'DATASOFT_GENERAL'");
+        }
+        TypedQuery<Ticket> query = em.createQuery("SELECT t FROM Ticket t JOIN FETCH t.client JOIN FETCH t.clientProduct JOIN FETCH t.reporter "
+                + "JOIN FETCH t.supervisor LEFT JOIN FETCH t.internalSolver LEFT JOIN FETCH t.analyzer LEFT JOIN FETCH t.pm LEFT JOIN FETCH t.generalAdmin"
+                + where + order(sort), Ticket.class);
+        TypedQuery<Long> count = em.createQuery("SELECT COUNT(t) FROM Ticket t" + where, Long.class);
+        for (TypedQuery<?> each : List.of(query, count)) {
+            TicketAccess.setValues(each, reader);
+            values.forEach(each::setParameter);
+        }
+        List<Ticket> page = query.setFirstResult(paging.page() * paging.size()).setMaxResults(paging.size()).getResultList();
+        return new PageResponse<>(rows(page, reader, now), paging.page(), paging.size(), count.getSingleResult());
+    }
+
+    /** Only these texts ever get into the query. */
+    private static String order(TicketSort sort) {
+        String urgent = "CASE COALESCE(t.priority, t.reportedUrgency) WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'NORMAL' THEN 2 ELSE 3 END";
+        return " ORDER BY " + switch (sort == null ? TicketSort.NEWEST : sort) {
+            case NEWEST -> "t.id DESC";
+            case OLDEST -> "t.id";
+            case DEADLINE -> "CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt, t.id";
+            case PRIORITY -> urgent + ", t.id";
+            case UPDATED -> "t.updatedAt DESC, t.id DESC";
+        };
+    }
+
+    private List<TicketRow> rows(List<Ticket> tickets, Reader reader, Instant now) {
+        List<Long> ids = tickets.stream().map(Ticket::getId).toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, TicketDeadline> active = deadlineRows.active(ids).stream().collect(Collectors.toMap(row -> row.getTicket().getId(), Function.identity()));
+        Set<Long> asked = new HashSet<>(em.createQuery("SELECT q.ticket.id FROM TicketInfoRequest q WHERE q.kind = 'REPORTER' AND q.answeredAt IS NULL AND q.ticket.id IN :ids",
+                Long.class).setParameter("ids", ids).getResultList());
+        return tickets.stream().map(ticket -> {
+            TicketDeadline deadline = active.get(ticket.getId());
+            return new TicketRow(ticket.getTicketNo(), ticket.getTitle(), ticket.getClientProduct().getName(), ticket.getClient().getName(), ticket.getStatus(),
+                    ticket.getPriority() == null ? ticket.getReportedUrgency() : ticket.getPriority(), ticket.getPriority() != null, ticket.getDueAt(),
+                    deadline != null && deadline.getPausedAt() != null, deadline != null && DeadlineService.lateAt(deadline, now),
+                    deadline != null && DeadlineService.nearAt(deadline, now), People.withNow(ticket, asked.contains(ticket.getId()), reader),
+                    ticket.getSubmittedAt(), ticket.getUpdatedAt(), ticket.getVersion());
+        }).toList();
+    }
+
+    // ---- history and tracking
+
+    private static List<Visibility> kinds(Reader reader) {
+        return switch (reader.role()) {
+            case ROOT_USER, CLIENT_SUPERVISOR, INTERNAL_SOLVER, CLIENT_ADMIN -> List.of(Visibility.CLIENT, Visibility.BOTH);
+            case ISSUE_ANALYZER, DATASOFT_ADMIN, DEVELOPER -> List.of(Visibility.DATASOFT, Visibility.BOTH);
+            case PROJECT_MANAGER -> List.of(Visibility.DATASOFT, Visibility.PM_TEAM, Visibility.BOTH);
+            case OVERALL_ADMIN -> List.of(Visibility.values());
+        };
+    }
+
+    PageResponse<HistoryLine> history(CurrentUser me, String ticketNo, PageQuery paging) {
+        Reader reader = access.reader(me);
+        return history(access.find(reader, ticketNo), reader, PageRequest.of(paging.page(), paging.size()));
+    }
+
+    private PageResponse<HistoryLine> history(Ticket ticket, Reader reader, PageRequest paging) {
+        return PageResponse.of(events.ofTicket(ticket.getId(), kinds(reader), paging), event -> new HistoryLine(event.getCreatedAt(),
+                People.actor(event.getActor(), event.getActorRole(), reader), Texts.read(event, reader), event.getFromStatus(), event.getToStatus()));
+    }
+
+    TrackingView tracking(CurrentUser me, String ticketNo) {
+        Reader reader = access.reader(me);
+        Ticket ticket = access.find(reader, ticketNo);
+        TicketRow row = rows(List.of(ticket), reader, clock.instant()).getFirst();
+        return new TrackingView(row.ticketNo(), row.title(), row.status(), row.withNow(), row.dueAt(), row.clockStopped(), row.late(), row.nearDeadline(),
+                steps(ticket), history(ticket, reader, PageRequest.of(0, SHOWN_UPDATES)).items());
+    }
+
+    /** The progress line (5.8). The newest step that is done is the one of now. */
+    static List<TrackingStep> steps(Ticket ticket) {
+        TicketStatus status = ticket.getStatus();
+        boolean closed = status == TicketStatus.CLOSED;
+        boolean sent = ticket.getSentToDatasoftAt() != null;
+        boolean working = ticket.getInternalStartedAt() != null || status == TicketStatus.IN_PROGRESS || ticket.getSolvedAt() != null;
+        boolean solved = ticket.getSolvedAt() != null && (closed || status == TicketStatus.SOLVED);
+        record Step(String label, boolean done, Instant at) {
+        }
+        List<Step> steps = new ArrayList<>();
+        steps.add(new Step("Submitted", true, ticket.getSubmittedAt()));
+        steps.add(new Step("Reviewed", ticket.getReviewedAt() != null, ticket.getReviewedAt()));
+        if (sent || status == TicketStatus.NEW || status == TicketStatus.IN_REVIEW) {
+            steps.add(new Step("With Datasoft", sent, ticket.getSentToDatasoftAt()));
+        }
+        steps.add(new Step("In Progress", working, ticket.getInternalStartedAt()));
+        steps.add(new Step("Solved", solved, solved ? ticket.getSolvedAt() : null));
+        steps.add(new Step("Closed", closed, ticket.getClosedAt()));
+        if (closed) {
+            // A rejected ticket never was in progress.
+            steps.removeIf(step -> !step.done());
+        }
+        int now = 0;
+        for (int i = 0; i < steps.size(); i++) {
+            if (steps.get(i).done()) {
+                now = i;
+            }
+        }
+        List<TrackingStep> shown = new ArrayList<>();
+        for (int i = 0; i < steps.size(); i++) {
+            Step step = steps.get(i);
+            StepState state = i == now ? StepState.NOW : i < now ? StepState.DONE : StepState.TODO;
+            shown.add(new TrackingStep(step.label(), state, step.at()));
+        }
+        return shown;
+    }
+
+    // ---- what the forms need
+
+    /** Only for people who can choose. The lists of others stay empty. */
+    TicketChoices choices(CurrentUser me, String ticketNo) {
+        Reader reader = access.reader(me);
+        Ticket ticket = access.find(reader, ticketNo);
+        List<TicketAction> actions = rules.available(reader, ticket);
+        long clientId = ticket.getClient().getId();
+        boolean plans = actions.contains(TicketAction.ASSIGN_SOLVER) || actions.contains(TicketAction.SOLVE_MYSELF);
+        AppUser supervisor = ticket.getSupervisor();
+        boolean onLeave = actions.contains(TicketAction.REASSIGN_SUPERVISOR) && users.isOnLeave(supervisor.getId(), backups.today());
+        return new TicketChoices(
+                actions.contains(TicketAction.ASSIGN_SOLVER) ? solvers(clientId) : List.of(),
+                actions.contains(TicketAction.REASSIGN_SUPERVISOR) ? supervisors(clientId, supervisor) : List.of(), onLeave,
+                plans ? deadlineChoices() : List.of());
+    }
+
+    private List<PersonChoice> solvers(long clientId) {
+        Map<Long, Integer> open = new HashMap<>();
+        jdbc.sql("SELECT internal_solver_id, COUNT(*) FROM ticket WHERE client_id = ? AND status IN ('WITH_INTERNAL_SOLVER', 'ON_HOLD') AND route = 'INTERNAL' "
+                + "AND internal_solver_id IS NOT NULL GROUP BY internal_solver_id").param(clientId).query(row -> {
+                    open.put(row.getLong(1), row.getInt(2));
+                });
+        return users.others(0, Role.INTERNAL_SOLVER, clientId, UserStatus.ACTIVE).stream()
+                .map(user -> new PersonChoice(user.getId(), user.getFullName(), open.getOrDefault(user.getId(), 0), false)).toList();
+    }
+
+    private List<PersonChoice> supervisors(long clientId, AppUser now) {
+        Long backup = now.getBackupUser() == null ? null : now.getBackupUser().getId();
+        return users.others(now.getId(), Role.CLIENT_SUPERVISOR, clientId, UserStatus.ACTIVE).stream()
+                .map(user -> new PersonChoice(user.getId(), user.getFullName(), 0, user.getId().equals(backup))).toList();
+    }
+
+    private List<DeadlineChoice> deadlineChoices() {
+        Instant now = clock.instant();
+        return Arrays.stream(Priority.values()).map(priority -> new DeadlineChoice(priority, deadlines.within(priority), deadlines.suggest(priority, now).orElse(null)))
+                .toList();
+    }
+
+    NewTicketForm newTicketForm(CurrentUser me) {
+        if (me.role() != Role.ROOT_USER) {
+            throw new ApiException(ErrorCode.FORBIDDEN, "Only a Root User can report a problem.");
+        }
+        AppUser user = users.findById(me.id()).orElseThrow();
+        return new NewTicketForm(products.ofClient(me.clientId()).stream().filter(row -> row.isActive())
+                .map(row -> new ProductChoice(row.getId(), row.getName())).toList(), user.getSupervisor() == null ? null : user.getSupervisor().getFullName());
+    }
+
+    /** Similar open tickets of the own company (7.8). Titles of others are shown, but never who wrote them. */
+    List<SimilarTicket> similar(CurrentUser me, Long productId, String text) {
+        if (me.clientId() == null || text.isBlank()) {
+            return List.of();
+        }
+        Set<Long> acting = access.reader(me).actingIds();
+        String words = text.strip().substring(0, Math.min(text.strip().length(), 500));
+        return jdbc.sql("""
+                SELECT ticket_no, title, status, COALESCE(priority, reported_urgency) AS priority, submitted_at, reporter_id
+                FROM ticket
+                WHERE client_id = :client AND status <> 'CLOSED' AND MATCH(title, description) AGAINST (:text IN NATURAL LANGUAGE MODE)
+                ORDER BY client_product_id = :product DESC, MATCH(title, description) AGAINST (:text IN NATURAL LANGUAGE MODE) DESC LIMIT 5""")
+                .param("client", me.clientId()).param("text", words).param("product", productId)
+                .query((row, number) -> new SimilarTicket(row.getString("ticket_no"), row.getString("title"), TicketStatus.valueOf(row.getString("status")),
+                        Priority.valueOf(row.getString("priority")), row.getObject("submitted_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                        acting.contains(row.getLong("reporter_id")))).list();
+    }
+}

@@ -1,0 +1,36 @@
+package com.datasoft.uir.ticket.access;
+
+import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.user.AppUser;
+import com.datasoft.uir.user.Role;
+import com.datasoft.uir.user.Side;
+import java.util.Set;
+
+/**
+ * The person who reads or changes a ticket.
+ *
+ * @param actingIds the own id, and the ids of people on leave today who have this person as backup (4.3)
+ */
+public record Reader(CurrentUser me, Set<Long> actingIds) {
+
+    public Role role() {
+        return me.role();
+    }
+
+    public boolean isOverallAdmin() {
+        return me.role() == Role.OVERALL_ADMIN;
+    }
+
+    public boolean ofClient() {
+        return me.role().side() == Side.CLIENT;
+    }
+
+    /** Is it this person, or someone they stand in for? */
+    public boolean is(AppUser user) {
+        return user != null && actingIds.contains(user.getId());
+    }
+
+    public boolean may(String permission) {
+        return me.permissions().contains(permission);
+    }
+}

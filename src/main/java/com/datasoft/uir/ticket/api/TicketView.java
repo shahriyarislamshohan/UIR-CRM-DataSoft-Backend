@@ -1,5 +1,7 @@
 package com.datasoft.uir.ticket.api;
 
+import com.datasoft.uir.ticket.domain.InfoRequestKind;
+import jakarta.validation.constraints.NotNull;
 import com.datasoft.uir.dispute.DisputeStage;
 import com.datasoft.uir.dispute.ProblemOwner;
 import com.datasoft.uir.file.FileView;
@@ -27,7 +29,7 @@ public sealed interface TicketView permits ClientTicketView, DatasoftTicketView,
     /** The buttons to show. The page does not work this out by itself. */
     List<TicketAction> availableActions();
 
-    record Question(long id, String question, Instant askedAt, String answer, Instant answeredAt, List<FileView> files) {
+    record Question(long id, @NotNull InfoRequestKind kind, @NotNull String question, @NotNull Instant askedAt, String answer, Instant answeredAt, List<FileView> files) {
     }
 
     record ReturnInfo(String reason, Instant returnedAt, List<FileView> files) {
@@ -43,7 +45,7 @@ public sealed interface TicketView permits ClientTicketView, DatasoftTicketView,
             ProblemOwner pmOpinionOwner, String pmOpinion, String recheckNote) {
     }
 
-    record Note(long id, String authorName, String text, Instant createdAt) {
+    record Note(long id, @NotNull String authorName, @NotNull String text, @NotNull Instant createdAt) {
     }
 
     record Rating(int stars, String comment, Instant ratedAt) {

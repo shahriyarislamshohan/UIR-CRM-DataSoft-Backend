@@ -1,0 +1,67 @@
+package com.datasoft.uir.ticket;
+
+import com.datasoft.uir.FlowTest;
+import com.datasoft.uir.client.Client;
+import com.datasoft.uir.client.ClientProduct;
+import com.datasoft.uir.client.Product;
+import com.datasoft.uir.user.AppUser;
+import com.datasoft.uir.user.Role;
+import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+
+/** Base of the ticket tests: one company with a person for every client role, and a supported product. */
+public abstract class TicketFlow extends FlowTest {
+
+    protected Client client;
+    protected ClientProduct product;
+    protected AppUser reporter;
+    protected AppUser supervisor;
+    protected AppUser solver;
+    protected AppUser clientAdmin;
+
+    protected void newCompany() {
+        client = save(data -> data.client());
+        product = save(data -> {
+            Product supported = new Product();
+            supported.setName("Product " + System.nanoTime());
+            em.persist(supported);
+            ClientProduct row = new ClientProduct();
+            row.setClient(em.getReference(Client.class, client.getId()));
+            row.setProduct(supported);
+            row.setName("Branch portal");
+            em.persist(row);
+            return row;
+        });
+        supervisor = person(Role.CLIENT_SUPERVISOR, client);
+        reporter = person(Role.ROOT_USER, client);
+        solver = person(Role.INTERNAL_SOLVER, client);
+        clientAdmin = person(Role.CLIENT_ADMIN, client);
+        jdbc.sql("UPDATE app_user SET supervisor_id = ? WHERE id = ?").params(supervisor.getId(), reporter.getId()).update();
+    }
+
+    protected String newTicketBody(String title, String more) {
+        return "{\"productId\":%d,\"title\":\"%s\",\"description\":\"The page stays white\",\"urgency\":\"HIGH\"%s}".formatted(product.getId(), title, more);
+    }
+
+    protected String submit(Browser root, String title) throws Exception {
+        return root.read(root.post("/tickets", newTicketBody(title, ""))).path("ticketNo").asString();
+    }
+
+    protected long version(String ticketNo) {
+        return jdbc.sql("SELECT version FROM ticket WHERE ticket_no = ?").param(ticketNo).query(Long.class).single();
+    }
+
+    /** fields: the other parts of the request, for example "\"note\":\"x\"", or an empty text. */
+    protected ResultActions act(Browser browser, String ticketNo, String action, String fields) throws Exception {
+        return browser.post("/tickets/" + ticketNo + "/actions/" + action,
+                "{\"expectedVersion\":" + version(ticketNo) + (fields.isEmpty() ? "" : "," + fields) + "}");
+    }
+
+    protected JsonNode ticket(Browser browser, String ticketNo) throws Exception {
+        return browser.read(browser.get("/tickets/" + ticketNo));
+    }
+
+    protected String column(String ticketNo, String column) {
+        return jdbc.sql("SELECT " + column + " FROM ticket WHERE ticket_no = ?").param(ticketNo).query(String.class).optional().orElse(null);
+    }
+}

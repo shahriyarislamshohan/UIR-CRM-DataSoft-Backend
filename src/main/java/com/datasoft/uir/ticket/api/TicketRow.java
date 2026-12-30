@@ -1,11 +1,12 @@
 package com.datasoft.uir.ticket.api;
 
+import jakarta.validation.constraints.NotNull;
 import com.datasoft.uir.ticket.domain.Priority;
 import com.datasoft.uir.ticket.domain.TicketStatus;
 import java.time.Instant;
 
 /** One line in a list. withNow is already safe for the person who reads it. */
-public record TicketRow(String ticketNo, String title, String product, String clientName, TicketStatus status, Priority priority,
-        boolean priorityIsFinal, Instant dueAt, boolean clockStopped, boolean late, boolean nearDeadline, String withNow, Instant updatedAt,
+public record TicketRow(@NotNull String ticketNo, @NotNull String title, @NotNull String product, @NotNull String clientName, @NotNull TicketStatus status, @NotNull Priority priority,
+        boolean priorityIsFinal, Instant dueAt, boolean clockStopped, boolean late, boolean nearDeadline, @NotNull String withNow, @NotNull Instant submittedAt, Instant updatedAt,
         long version) {
 }

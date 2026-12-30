@@ -1,7 +1,12 @@
 package com.datasoft.uir.file;
 
-import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
-
+import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.auth.Me;
+import com.datasoft.uir.file.FileService.Download;
+import java.nio.charset.StandardCharsets;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -13,18 +18,28 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-/** Files (11.2). Built in phase 4. */
+/** Files (11.2). */
 @RestController
 @RequestMapping("/api/v1")
 public class FileController {
 
+    private final FileService files;
+
+    public FileController(FileService files) {
+        this.files = files;
+    }
+
     @PostMapping(path = "/files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    FileView uploadFile(@RequestPart MultipartFile file) {
-        throw notBuiltYet();
+    FileView uploadFile(@Me CurrentUser me, @RequestPart MultipartFile file) {
+        return files.upload(me, file);
     }
 
     @GetMapping("/files/{id}")
-    ResponseEntity<Resource> downloadFile(@PathVariable long id) {
-        throw notBuiltYet();
+    ResponseEntity<Resource> downloadFile(@Me CurrentUser me, @PathVariable long id) {
+        Download file = files.download(me, id);
+        // Always as a download, never opened inside the page (11.2).
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(file.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(file.name(), StandardCharsets.UTF_8).build().toString())
+                .body(new ByteArrayResource(file.bytes()));
     }
 }
