@@ -8,6 +8,8 @@ import com.datasoft.uir.ticket.TicketFlow;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -15,6 +17,8 @@ class CleanupJobTest extends TicketFlow {
 
     @Autowired
     CleanupJob job;
+    @Autowired
+    FileService files;
     @Autowired
     UirProperties settings;
 
@@ -51,6 +55,20 @@ class CleanupJobTest extends TicketFlow {
             assertThat(exists(kept)).isTrue();
             assertThat(Files.exists(onDisk(kept))).isTrue();
         }
+    }
+
+    /** Someone saves a draft with this file at the same moment. */
+    @Test
+    void aFileThatGoesIntoADraftNowIsNotDeleted() throws Exception {
+        newCompany();
+        long file = upload(logIn(reporter), "late.txt");
+        clock.forward(Duration.ofHours(25));
+        save(data -> {
+            files.hold(List.of(file), reporter.getId());
+            CompletableFuture.runAsync(job::run).join();
+            return null;
+        });
+        assertThat(exists(file)).isTrue();
     }
 
     @Test

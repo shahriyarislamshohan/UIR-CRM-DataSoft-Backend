@@ -149,7 +149,8 @@ public class DeadlineService {
                 ticket.setDueAt(row.getDueAt());
             }
             if (row.getEscalateAt() != null && row.getEscalatedAt() == null) {
-                row.setEscalateAt(moved(row.getClockType(), calendar, row.getEscalateAt(), stopped, now));
+                // Always working time, also for a critical ticket (D10).
+                row.setEscalateAt(moved(ClockType.WORKING, calendar, row.getEscalateAt(), stopped, now));
             }
             row.setPausedAt(null);
         });

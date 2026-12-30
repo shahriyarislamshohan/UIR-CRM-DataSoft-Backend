@@ -74,7 +74,7 @@ public class DeadlineJob {
             if (missedBefore(row)) {
                 escalate(ticket, row, now);
             } else {
-                row.setEscalateAt(service.calendar().addWorking(row.getDueAt(), Duration.ofMinutes(settings.number(Setting.NO_NEW_DATE_MINUTES))));
+                row.setEscalateAt(lastDate(row.getDueAt(), now));
                 tell(ticket, lateFor(ticket, "Deadline missed: "), NotificationType.DEADLINE_MISSED, NotificationLevel.CRITICAL);
             }
         } else if (row.getSent75At() == null && !row.getRemind75At().isAfter(now)) {
@@ -84,6 +84,14 @@ public class DeadlineJob {
             row.setSent50At(now);
             tell(ticket, workers(ticket, false, "Half of the time is used: "), NotificationType.DEADLINE_NEAR, NotificationLevel.SMALL);
         }
+    }
+
+    /** The time for giving a new date. When UIR notices the miss much later, people get the whole time from now on: they did not know it. */
+    private Instant lastDate(Instant due, Instant now) {
+        Duration time = Duration.ofMinutes(settings.number(Setting.NO_NEW_DATE_MINUTES));
+        WorkCalendar calendar = service.calendar();
+        Instant last = calendar.addWorking(due, time);
+        return last.isAfter(now) ? last : calendar.addWorking(now, time);
     }
 
     private static void markReminders(TicketDeadline row, Instant now) {

@@ -77,6 +77,17 @@ class DeadlineClockTest extends IntegrationTest {
         assertThat(row.getEscalateAt()).isEqualTo(at("2026-12-30T18:00"));
     }
 
+    /** Four working hours are four working hours, also for a critical ticket (D10). */
+    @Test
+    void theLastWarningOfACriticalTicketCountsOnlyWorkingTime() {
+        Ticket ticket = ticket();
+        TicketDeadline row = start(ticket, Priority.CRITICAL, "2026-12-31T15:00");
+        row.setEscalateAt(at("2027-01-03T12:00"));
+        deadlines.pause(ticket, at("2026-12-31T17:30"));
+        deadlines.resume(ticket, at("2027-01-03T09:00"));
+        assertThat(row.getEscalateAt()).isEqualTo(at("2027-01-03T12:30"));
+    }
+
     @Test
     void aDateOutsideTheWorkingHoursNeverComesEarlier() {
         Ticket ticket = ticket();

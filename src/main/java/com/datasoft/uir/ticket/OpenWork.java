@@ -101,6 +101,10 @@ public class OpenWork {
         AppUser actor = em.getReference(AppUser.class, by.id());
         for (Ticket ticket : tickets) {
             TicketAction action = move(ticket, from, to);
+            // The new person gets the full time to check it, and an own reminder.
+            ticket.setWaitingSince(clock.instant());
+            ticket.setIdleRemindedAt(null);
+            notifier.tell(to, by.id(), NotificationType.NEEDS_ME, NotificationLevel.IMPORTANT, ticket, "You take over " + ticket.getTicketNo(), ticket.getTitle());
             Visibility visibility = from.getClient() == null ? Visibility.DATASOFT : Visibility.CLIENT;
             String text = "Passed it to " + to.getFullName() + ", because the account of " + from.getFullName() + " was turned off";
             boolean ofClient = visibility == Visibility.CLIENT;

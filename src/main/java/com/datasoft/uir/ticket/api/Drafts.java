@@ -53,14 +53,20 @@ class Drafts {
         }
         TicketDraft row = new TicketDraft();
         row.setOwner(users.findById(me.id()).orElseThrow());
+        hold(request, me);
         row.setFormData(data(request));
         return view(rows.saveAndFlush(row), me);
     }
 
     DraftView change(CurrentUser me, long id, DraftRequest request) {
         TicketDraft row = mine(me, id);
+        hold(request, me);
         row.setFormData(data(request));
         return view(rows.saveAndFlush(row), me);
+    }
+
+    private void hold(DraftRequest request, CurrentUser me) {
+        files.hold(request.fileIds() == null ? List.of() : request.fileIds(), me.id());
     }
 
     void delete(CurrentUser me, long id) {

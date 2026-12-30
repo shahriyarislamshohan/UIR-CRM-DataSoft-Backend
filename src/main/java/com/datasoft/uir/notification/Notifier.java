@@ -54,10 +54,14 @@ public class Notifier {
 
     private void send(List<Line> lines, Long by, NotificationType type, NotificationLevel level, Ticket ticket) {
         Map<Long, Line> people = new LinkedHashMap<>();
-        List<Line> known = lines.stream().filter(line -> line.to() != null).toList();
-        known.forEach(line -> people.putIfAbsent(line.to().getId(), line));
-        known.forEach(line -> users.backupOnLeave(line.to().getId(), backups.today())
-                .ifPresent(backup -> people.putIfAbsent(backup.getId(), new Line(backup, line.title(), line.body()))));
+        for (Line line : lines) {
+            if (line.to() != null) {
+                people.putIfAbsent(line.to().getId(), line);
+                // Right after the person, so the backup of someone who must act reads what to do.
+                users.backupOnLeave(line.to().getId(), backups.today())
+                        .ifPresent(backup -> people.putIfAbsent(backup.getId(), new Line(backup, line.title(), line.body())));
+            }
+        }
         Instant now = clock.instant();
         for (Line line : people.values()) {
             AppUser person = line.to();

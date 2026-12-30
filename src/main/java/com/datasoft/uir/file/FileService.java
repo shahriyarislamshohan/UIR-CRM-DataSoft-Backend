@@ -135,6 +135,13 @@ public class FileService {
         });
     }
 
+    /** For a draft: the cleanup cannot delete these files until the draft is saved. */
+    public void hold(Collection<Long> fileIds, long userId) {
+        if (!fileIds.isEmpty()) {
+            rows.lockWaiting(fileIds, userId);
+        }
+    }
+
     /** Files that are uploaded but not sent, for example of a draft. Others are left out. */
     @Transactional(readOnly = true)
     public List<FileView> waiting(Collection<Long> fileIds, long userId) {

@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.datasoft.uir.ticket.TicketFlow;
 import com.datasoft.uir.user.AppUser;
+import com.datasoft.uir.user.Role;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -96,6 +97,19 @@ class IdleReviewJobTest extends TicketFlow {
         jdbc.sql("INSERT INTO user_leave (user_id, start_date, end_date) VALUES (?, '2026-12-30', '2026-12-31')").param(supervisor.getId()).update();
         runAt("2026-12-30T12:00");
         assertThat(told(clientAdmin)).isEqualTo(1);
+    }
+
+    @Test
+    void whoeverTakesOverIsToldAndRemindedToo() throws Exception {
+        String ticketNo = submit(root, "New");
+        runAt("2026-12-30T12:00");
+        AppUser next = person(Role.CLIENT_SUPERVISOR, client);
+        logIn(clientAdmin).post("/users/" + supervisor.getId() + "/deactivate", "{\"takeOverUserId\":" + next.getId() + "}").andExpect(status().isNoContent());
+        assertThat(jdbc.sql("SELECT title FROM notification WHERE user_id = ?").param(next.getId()).query(String.class).list()).containsExactly("You take over " + ticketNo);
+        runAt("2026-12-30T13:59");
+        assertThat(told(next)).isZero();
+        runAt("2026-12-30T14:00");
+        assertThat(told(next)).isEqualTo(1);
     }
 
     @Test

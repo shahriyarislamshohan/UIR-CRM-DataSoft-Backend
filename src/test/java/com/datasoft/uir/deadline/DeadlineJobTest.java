@@ -213,6 +213,49 @@ class DeadlineJobTest extends TicketFlow {
         assertThat(told(clientAdmin, STILL + ticketNo)).isEqualTo(1);
     }
 
+    /** The server was down when it happened. Nobody knew it, so the four hours start now. */
+    @Test
+    void afterALongStopThePmStillGetsFourHours() throws Exception {
+        String ticketNo = planned();
+        runAt("2026-12-31T15:00");
+        runAt("2026-12-31T15:01");
+        assertThat(told(pm, MISSED + ticketNo)).isEqualTo(1);
+        assertThat(toldDeadlines(overall, ticketNo)).isZero();
+        runAt("2027-01-03T09:59");
+        assertThat(toldDeadlines(overall, ticketNo)).isZero();
+        runAt("2027-01-03T10:00");
+        assertThat(told(overall, STILL + ticketNo)).isEqualTo(1);
+    }
+
+    /** The clock stopped after the deadline, but before the job saw it. */
+    @Test
+    void aStoppedClockDoesNotUseUpTheFourHours() throws Exception {
+        String ticketNo = planned();
+        clock.set(at("2026-12-31T10:00").plusSeconds(30));
+        act(logIn(analyzer), ticketNo, "ask-client", "\"question\":\"Which numbers?\"").andExpect(status().isOk());
+        runAt("2027-01-03T12:00");
+        assertThat(toldDeadlines(pm, ticketNo)).isZero();
+        act(logIn(supervisor), ticketNo, "answer-client", "\"answer\":\"All\"").andExpect(status().isOk());
+        job.run();
+        runAt("2027-01-03T12:05");
+        assertThat(told(pm, MISSED + ticketNo)).isEqualTo(1);
+        assertThat(toldDeadlines(overall, ticketNo)).isZero();
+        runAt("2027-01-03T16:00");
+        assertThat(told(overall, STILL + ticketNo)).isEqualTo(1);
+    }
+
+    @Test
+    void theBackupOfWhoMustActReadsWhatToDo() throws Exception {
+        String ticketNo = sent();
+        AppUser backup = person(Role.DATASOFT_ADMIN, null);
+        act(logIn(analyzer), ticketNo, "route-to-general", "\"datasoftAdminId\":" + datasoftAdmin.getId()).andExpect(status().isOk());
+        jdbc.sql("UPDATE app_user SET backup_user_id = ? WHERE id = ?").params(backup.getId(), datasoftAdmin.getId()).update();
+        jdbc.sql("INSERT INTO user_leave (user_id, start_date, end_date) VALUES (?, '2026-12-30', '2027-01-05')").param(datasoftAdmin.getId()).update();
+        runAt("2026-12-31T10:01");
+        assertThat(jdbc.sql("SELECT body FROM notification WHERE user_id = ? AND title = ?").params(backup.getId(), MISSED + ticketNo).query(String.class).single())
+                .isEqualTo("Write the reason and give a new date.");
+    }
+
     @Test
     void aNewDateInTimeStopsTheEscalation() throws Exception {
         String ticketNo = planned();
