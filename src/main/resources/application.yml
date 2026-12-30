@@ -42,6 +42,11 @@ spring:
   mail:
     host: ${MAIL_HOST:localhost}
     port: ${MAIL_SMTP_PORT}
+    username: ${MAIL_USER:}
+    password: ${MAIL_PASSWORD:}
+    # In real use: MAIL_TLS=true. Then a code never goes to the mail server without encryption.
+    properties.mail.smtp.auth: ${MAIL_AUTH:false}
+    properties.mail.smtp.starttls: { enable: "${MAIL_TLS:false}", required: "${MAIL_TLS:false}" }
     # Without these, one dead mail server stops all emails.
     properties.mail.smtp: { connectiontimeout: 10000, timeout: 10000, writetimeout: 10000 }
 server:

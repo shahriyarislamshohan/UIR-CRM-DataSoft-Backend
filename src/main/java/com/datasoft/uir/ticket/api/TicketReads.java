@@ -266,11 +266,13 @@ class TicketReads {
         String priority = "CASE COALESCE(t.priority, t.reportedUrgency) WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'NORMAL' THEN 2 ELSE 3 END";
         // What is done comes last, or old closed tickets would hide the new ones.
         String open = "CASE t.status WHEN 'CLOSED' THEN 2 WHEN 'SOLVED' THEN 1 ELSE 0 END, ";
+        // A hidden deadline must not show in the order either.
+        String due = ofDatasoft(reader) ? "CASE WHEN t.route = 'INTERNAL' THEN NULL ELSE t.dueAt END" : "t.dueAt";
         String way = turned ? " DESC" : "";
         return " ORDER BY " + switch (sort == null ? TicketSort.NEWEST : sort) {
             case NEWEST -> "t.id DESC";
             case OLDEST -> "t.id";
-            case DEADLINE -> open + "CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt" + way + ", t.id";
+            case DEADLINE -> open + "CASE WHEN " + due + " IS NULL THEN 1 ELSE 0 END, " + due + way + ", t.id";
             // Late tickets stay on top (UC20).
             case PRIORITY -> open + (turned ? "" : "CASE WHEN " + condition(TicketGroup.LATE, reader) + " THEN 0 ELSE 1 END, ") + priority + way + ", t.id";
             case UPDATED -> "t.updatedAt DESC, t.id DESC";

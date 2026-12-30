@@ -17,11 +17,14 @@ import jakarta.servlet.RequestDispatcher;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.Order;
@@ -41,6 +44,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+@ExtendWith(OutputCaptureExtension.class)
 @Import(ErrorFormatTest.Pages.class)
 class ErrorFormatTest extends IntegrationTest {
 
@@ -123,6 +127,15 @@ class ErrorFormatTest extends IntegrationTest {
     @WithMockUser
     void withoutCsrfTokenTheAnswerIs403() throws Exception {
         expectError(mvc.perform(post("/api/v1/tickets")), 403, ErrorCode.FORBIDDEN);
+    }
+
+    /** Someone tells the number of the answer, and the administrator finds the error in the log. */
+    @Test
+    @WithMockUser
+    void theNumberOfTheAnswerIsInTheLog(CapturedOutput output) throws Exception {
+        String number = mvc.perform(get("/test/broken")).andExpect(status().is(500)).andReturn().getResponse().getHeader("X-Request-Id");
+        assertThat(number).isNotBlank();
+        assertThat(output.getAll().lines().filter(line -> line.contains("Unexpected error"))).singleElement().asString().contains("[" + number + "]");
     }
 
     private static ResultActions expectError(ResultActions answer, int status, ErrorCode code) throws Exception {

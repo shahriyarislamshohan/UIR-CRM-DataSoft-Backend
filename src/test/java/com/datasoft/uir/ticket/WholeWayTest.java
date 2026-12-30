@@ -6,10 +6,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.datasoft.uir.user.Role;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** One ticket from the report to the closing, through the API, with every role (phase 12). */
+@ExtendWith(OutputCaptureExtension.class)
 class WholeWayTest extends TicketFlow {
 
     private ResultActions dispute(Browser browser, String ticketNo, String step, String fields) throws Exception {
@@ -17,7 +22,7 @@ class WholeWayTest extends TicketFlow {
     }
 
     @Test
-    void oneTicketGoesTheWholeWay() throws Exception {
+    void oneTicketGoesTheWholeWay(CapturedOutput output) throws Exception {
         newCompany();
         linkDatasoft();
         Browser root = logIn(reporter);
@@ -49,6 +54,8 @@ class WholeWayTest extends TicketFlow {
         dispute(datasoftBoss, no, "proposal", "\"owner\":\"DATASOFT\",\"note\":\"Our service sent it twice\"").andExpect(status().isOk());
         dispute(clientBoss, no, "proposal/confirm", "").andExpect(jsonPath("$.dispute.finalOwner").value("DATASOFT"));
 
+        boss.post("/tickets/" + no + "/chats/CLIENT_DATASOFT/messages", "{\"clientMessageId\":\"" + UUID.randomUUID() + "\",\"text\":\"Private words of the chat\"}").andExpect(status().is2xxSuccessful());
+
         // The work. The decision already gave it to the PM who was asked.
         fix(arif, rakib, no);
 
@@ -59,6 +66,9 @@ class WholeWayTest extends TicketFlow {
         act(root, no, "feedback-works", "").andExpect(status().isOk());
         act(boss, no, "confirm-close", "").andExpect(jsonPath("$.status").value("CLOSED"));
         act(root, no, "rate", "\"stars\":5").andExpect(status().isOk());
+
+        // The log never has the text of a chat or a file (9.3).
+        assertThat(output.getAll()).doesNotContain("Private words of the chat", "Content of send-log.txt", "Content of letter.txt");
 
         // Everyone can still read it. Only the PM and the Overall Administrator read the name of the developer.
         String name = developer.getFullName();

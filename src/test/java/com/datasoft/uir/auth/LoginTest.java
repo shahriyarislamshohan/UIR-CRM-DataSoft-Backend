@@ -20,6 +20,7 @@ import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -27,6 +28,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -368,6 +371,39 @@ class LoginTest extends FlowTest {
         Browser open = logIn(user);
         jdbc.sql("UPDATE app_user SET role = 'ISSUE_ANALYZER' WHERE id = ?").param(user.getId()).update();
         open.get("/auth/me").andExpect(jsonPath("$.role").value("ISSUE_ANALYZER"));
+    }
+
+    /** Every address that sends an email or checks a secret: 10 tries for one account and 100 for one IP address. */
+    @ParameterizedTest
+    @CsvSource({"login", "verify", "resend", "forgot-password"})
+    void tooManyTriesAreStoppedForOneAccountAndForOneAddress(String path) throws Exception {
+        AppUser user = person(Role.DEVELOPER, null);
+        String challenge = path.equals("verify") || path.equals("resend") ? challenge(user) : "";
+        for (int i = 0; i < 10; i++) {
+            assertThat(isStopped(new Browser(), path, user.getEmail(), challenge)).as("try " + i).isFalse();
+        }
+        assertThat(isStopped(new Browser(), path, user.getEmail(), challenge)).isTrue();
+
+        Browser office = new Browser();
+        for (int i = 0; i < 100; i++) {
+            assertThat(isStopped(office, path, "nobody" + i + "@example.com", UUID.randomUUID().toString())).as("try " + i).isFalse();
+        }
+        assertThat(isStopped(office, path, "nobody@example.com", UUID.randomUUID().toString())).isTrue();
+        clock.forward(Duration.ofMinutes(15));
+        assertThat(isStopped(office, path, "nobody@example.com", UUID.randomUUID().toString())).isFalse();
+    }
+
+    /** The code has its own rules with the same number 429, so the text decides. */
+    private boolean isStopped(Browser from, String path, String email, String challenge) throws Exception {
+        String body = switch (path) {
+            case "login" -> "{\"email\":\"" + email + "\",\"password\":\"wrong\"}";
+            case "verify" -> "{\"challengeId\":\"" + challenge + "\",\"code\":\"000000\"}";
+            case "resend" -> "{\"challengeId\":\"" + challenge + "\"}";
+            default -> "{\"email\":\"" + email + "\"}";
+        };
+        String answer = from.post("/auth/" + path, body).andReturn().getResponse().getContentAsString();
+        assertThat(answer).doesNotContain("INVALID_INPUT", "SERVER_ERROR");
+        return answer.contains("Please wait 15 minutes");
     }
 
     @Test

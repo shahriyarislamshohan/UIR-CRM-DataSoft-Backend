@@ -46,6 +46,15 @@ class DemoPeopleTest extends IntegrationTest {
     }
 
     @Test
+    void uirDoesNotStartWithDemoPeopleAtARealAddress() {
+        MockEnvironment environment = new MockEnvironment();
+        environment.setActiveProfiles("dev");
+        UirProperties real = new UirProperties("https://uir.example.com", "x".repeat(32), null, "uir@example.com", "target", true, "Demo-Password-1");
+        assertThatIllegalStateException().isThrownBy(() -> new DemoPeople(em, mock(ClientRepository.class), jdbc, encoder, real, environment, transactions))
+                .withMessageContaining("without the profile dev");
+    }
+
+    @Test
     @Transactional
     void thereIsADemoPersonForEveryRole() {
         ClientRepository none = mock(ClientRepository.class);

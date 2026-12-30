@@ -59,6 +59,9 @@ public class DemoPeople implements ApplicationRunner {
         if (on && !environment.acceptsProfiles(Profiles.of("dev"))) {
             throw new IllegalStateException("Demo people are only for the profile dev. Turn off uir.demo-data.");
         }
+        if (on && settings.baseUrl().startsWith("https://")) {
+            throw new IllegalStateException("The address in UIR_BASE_URL is for real use. Start UIR without the profile dev, or everyone could log in as a demo person.");
+        }
     }
 
     @Override

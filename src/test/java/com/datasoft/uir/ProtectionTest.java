@@ -9,7 +9,6 @@ import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.Role;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -36,17 +35,6 @@ class ProtectionTest extends FlowTest {
         String second = mvc.perform(get("/api/v1/unknown")).andReturn().getResponse().getHeader("X-Request-Id");
         assertThat(first).matches("[0-9a-f-]{13}").isNotEqualTo(second);
         assertThat(second).matches("[0-9a-f-]{13}");
-    }
-
-    @Test
-    void theLogHasTheNumberOfTheRequest(CapturedOutput output) {
-        org.slf4j.MDC.put("request", "0123-abcd");
-        try {
-            LoggerFactory.getLogger(ProtectionTest.class).warn("A line of the test");
-        } finally {
-            org.slf4j.MDC.remove("request");
-        }
-        assertThat(output.getAll().lines().filter(line -> line.contains("A line of the test"))).singleElement().asString().contains("[0123-abcd]");
     }
 
     private long links(AppUser user) {
