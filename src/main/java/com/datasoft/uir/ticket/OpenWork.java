@@ -1,6 +1,7 @@
 package com.datasoft.uir.ticket;
 
 import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.live.Live;
 import com.datasoft.uir.notification.NotificationLevel;
 import com.datasoft.uir.notification.NotificationType;
 import com.datasoft.uir.notification.Notifier;
@@ -36,11 +37,13 @@ public class OpenWork {
     }
 
     private final Notifier notifier;
+    private final Live live;
     private final EntityManager em;
     private final Clock clock;
 
-    public OpenWork(Notifier notifier, EntityManager em, Clock clock) {
+    public OpenWork(Notifier notifier, Live live, EntityManager em, Clock clock) {
         this.notifier = notifier;
+        this.live = live;
         this.em = em;
         this.clock = clock;
     }
@@ -101,6 +104,7 @@ public class OpenWork {
         AppUser actor = em.getReference(AppUser.class, by.id());
         for (Ticket ticket : tickets) {
             TicketAction action = move(ticket, from, to);
+            live.ticketChanged(ticket.getTicketNo());
             // The new person gets the full time to check it, and an own reminder.
             ticket.setWaitingSince(clock.instant());
             ticket.setIdleRemindedAt(null);

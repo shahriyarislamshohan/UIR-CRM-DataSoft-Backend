@@ -41,6 +41,8 @@ class LiveTest extends TicketFlow {
     UirProperties properties;
     @Autowired
     LiveConnections connections;
+    @Autowired
+    Live live;
 
     private final WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
 
@@ -149,7 +151,18 @@ class LiveTest extends TicketFlow {
         String ticketNo = submit(root, "Printer");
         Page page = page(boss).listen(OWN);
         act(boss, ticketNo, "solve-myself", "\"priority\":\"HIGH\"").andExpect(status().isConflict());
+        // Also when the message was on its way already and the change is undone.
+        assertThatThrownBy(() -> save(data -> {
+            live.ticketChanged(ticketNo);
+            live.chat(List.of(supervisor.getId()), ticketNo, "REPORTER_SUPERVISOR");
+            throw new IllegalStateException("undone");
+        })).isInstanceOf(IllegalStateException.class);
         assertThat(page.events.poll(1, TimeUnit.SECONDS)).isNull();
+        save(data -> {
+            live.chat(List.of(supervisor.getId()), ticketNo, "REPORTER_SUPERVISOR");
+            return null;
+        });
+        assertThat(page.next()).contains("CHAT_MESSAGE");
     }
 
     @Test

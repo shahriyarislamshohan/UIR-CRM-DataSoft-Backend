@@ -4,6 +4,7 @@ import static com.datasoft.uir.ticket.action.ActionRunner.broken;
 
 import com.datasoft.uir.chat.ChatChannel;
 import com.datasoft.uir.chat.ChatMessage;
+import com.datasoft.uir.live.Live;
 import com.datasoft.uir.ticket.action.ActionRunner.Ask;
 import com.datasoft.uir.ticket.domain.HoldReason;
 import com.datasoft.uir.ticket.domain.Ticket;
@@ -26,11 +27,13 @@ public class WorkService {
 
     private final ActionRunner runner;
     private final Developers developers;
+    private final Live live;
     private final EntityManager em;
 
-    public WorkService(ActionRunner runner, Developers developers, EntityManager em) {
+    public WorkService(ActionRunner runner, Developers developers, Live live, EntityManager em) {
         this.runner = runner;
         this.developers = developers;
+        this.live = live;
         this.em = em;
     }
 
@@ -112,6 +115,8 @@ public class WorkService {
             message.setBody(text.strip());
             message.setCreatedAt(step.now);
             em.persist(message);
+            live.chat(step.ticket.getPm() == null ? List.of(step.actor.getId()) : List.of(step.actor.getId(), step.ticket.getPm().getId()), step.ticket.getTicketNo(),
+                    ChatChannel.PM_DEVELOPER.name());
             step.history(Visibility.PM_TEAM, new Texts("Asked the PM for help", null, null, "Asked the PM for help: " + text.strip()));
             AppUser pm = step.ticket.getPm();
             step.needs(pm, Step.firstName(step.actor) + " needs help: " + step.ticket.getTicketNo());

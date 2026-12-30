@@ -1,7 +1,5 @@
 spring:
   application.name: uir
-  # So a long job does not make the login codes wait.
-  task.scheduling.pool.size: 3
   # The live connection has its own threads. UIR still needs the normal ones for the background work.
   task.execution.mode: force
   # Real environment variables win over the .env file.

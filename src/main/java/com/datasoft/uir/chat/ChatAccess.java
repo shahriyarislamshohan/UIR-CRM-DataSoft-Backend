@@ -101,6 +101,11 @@ public class ChatAccess {
                 .setParameter("acting", reader.actingIds()).getSingleResult() == 1;
     }
 
+    /** The ticket itself. Someone who may not see it gets the same answer as for a wrong number. */
+    Ticket ticket(Reader reader, String ticketNo) {
+        return access.find(reader, ticketNo);
+    }
+
     /** 404 and never 403, so nobody learns that the chat exists. */
     Ticket find(Reader reader, String ticketNo, ChatChannel channel) {
         return access.findIfVisible(reader, ticketNo).filter(ticket -> isIn(reader, ticket, channel)).orElseThrow(TicketAccess::notFound);
@@ -137,7 +142,9 @@ public class ChatAccess {
             }
         }
         Map<Long, AppUser> people = new LinkedHashMap<>();
-        all.stream().filter(user -> user != null && user.getStatus() != UserStatus.DEACTIVATED).forEach(user -> people.putIfAbsent(user.getId(), user));
+        // An Analyzer who does not work for this client any more can still have the ticket, but cannot open it.
+        all.stream().filter(user -> user != null && user.getStatus() != UserStatus.DEACTIVATED && (user.getRole() != Role.ISSUE_ANALYZER || access.canSee(user, ticket)))
+                .forEach(user -> people.putIfAbsent(user.getId(), user));
         return List.copyOf(people.values());
     }
 

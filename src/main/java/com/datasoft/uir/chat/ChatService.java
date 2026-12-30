@@ -34,8 +34,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -111,7 +113,7 @@ public class ChatService {
     @Transactional(readOnly = true)
     public List<ChatRow> ofTicket(CurrentUser me, String ticketNo) {
         Reader reader = access.reader(me);
-        Ticket ticket = tickets.findByTicketNo(ticketNo).orElseThrow(TicketAccess::notFound);
+        Ticket ticket = access.ticket(reader, ticketNo);
         Map<String, Integer> unread = unread(reader, List.of(ticket.getId()));
         List<ChatRow> rows = new ArrayList<>();
         for (ChatChannel channel : ChatChannel.values()) {
@@ -195,10 +197,14 @@ public class ChatService {
         if (!access.isIn(reader, ticket, channel)) {
             throw TicketAccess.notFound();
         }
+        String body = text == null ? "" : text.strip();
         ChatMessage first = messages.bySender(me.id(), clientMessageId.toString()).orElse(null);
         if (first != null) {
             if (!first.getTicket().getId().equals(ticket.getId()) || first.getChannel() != channel) {
                 throw broken("This message number belongs to another chat.");
+            }
+            if (first.getEditedAt() == null && !first.getBody().equals(body)) {
+                throw broken("This message was sent already with another text. Please send the new text once more.");
             }
             return view(first, attachments.ofMessages(List.of(first.getId())).stream().map(FileService::view).toList(), reader, false);
         }
@@ -210,7 +216,6 @@ public class ChatService {
             throw broken("There is nobody in this chat now.");
         }
         List<Attachment> sent = files.take(fileIds, me.id());
-        String body = text == null ? "" : text.strip();
         if (body.isEmpty() && sent.isEmpty()) {
             throw broken("Please write a message or add a file.");
         }
@@ -228,31 +233,35 @@ public class ChatService {
         return view(message, sent.stream().map(FileService::view).toList(), reader, false);
     }
 
+    /** The people of the chat, and the backups of those who are on leave today. Everyone is in the list only once. */
+    private Map<Long, AppUser> withBackups(List<AppUser> people) {
+        Map<Long, AppUser> all = new LinkedHashMap<>();
+        people.forEach(person -> all.putIfAbsent(person.getId(), person));
+        people.forEach(person -> users.backupOnLeave(person.getId(), backups.today()).ifPresent(backup -> all.putIfAbsent(backup.getId(), backup)));
+        return all;
+    }
+
     private void tell(ChatMessage message, List<AppUser> others, Reader reader) {
         Ticket ticket = message.getTicket();
-        List<Long> online = new ArrayList<>(List.of(reader.me().id()));
-        for (AppUser person : others) {
-            online.add(person.getId());
-            AppUser backup = users.backupOnLeave(person.getId(), backups.today()).orElse(null);
-            if (mentions(message.getBody(), person, message.getChannel(), reader)) {
-                ChatMention mention = new ChatMention();
-                mention.setId(new ChatMention.Id(message.getId(), person.getId()));
-                mentions.save(mention);
-                // Without the text of the message: it must not get into an email (10.2, rule 6).
-                String from = person.getRole() == Role.DEVELOPER && message.getSender().getRole() == Role.DEVELOPER ? "Someone" : message.getSender().getFullName();
-                notifier.tell(person, reader.me().id(), NotificationType.NEEDS_ME, NotificationLevel.IMPORTANT, ticket, from + " asks you in the chat of " + ticket.getTicketNo(),
-                        ticket.getTitle());
-            } else {
-                notifier.tellChat(person, ticket, message.getChannel().name());
-                if (backup != null && !reader.is(backup)) {
-                    notifier.tellChat(backup, ticket, message.getChannel().name());
-                }
-            }
-            if (backup != null) {
-                online.add(backup.getId());
-            }
+        List<AppUser> mentioned = others.stream().filter(person -> mentions(message.getBody(), person, message.getChannel(), reader)).toList();
+        for (AppUser person : mentioned) {
+            ChatMention mention = new ChatMention();
+            mention.setId(new ChatMention.Id(message.getId(), person.getId()));
+            mentions.save(mention);
+            // Without the text of the message: it must not get into an email (10.2, rule 6).
+            String from = person.getRole() == Role.DEVELOPER && message.getSender().getRole() == Role.DEVELOPER ? "Someone" : message.getSender().getFullName();
+            notifier.tell(person, reader.me().id(), NotificationType.NEEDS_ME, NotificationLevel.IMPORTANT, ticket, from + " asks you in the chat of " + ticket.getTicketNo(),
+                    ticket.getTitle());
         }
-        live.chat(online, ticket.getTicketNo(), message.getChannel().name());
+        // Whoever got the important line does not need the other one too. That includes the backups of the mentioned people.
+        Set<Long> known = withBackups(mentioned).keySet();
+        withBackups(others).values().stream().filter(person -> !known.contains(person.getId()) && !reader.is(person))
+                .forEach(person -> notifier.tellChat(person, ticket, message.getChannel().name()));
+        live(ticket, message.getChannel());
+    }
+
+    private void live(Ticket ticket, ChatChannel channel) {
+        live.chat(withBackups(access.people(ticket, channel)).keySet(), ticket.getTicketNo(), channel.name());
     }
 
     /** "@Rakib" or "@Rakib Hasan". Only people of this chat, and only names that the writer can see. */
@@ -266,6 +275,10 @@ public class ChatService {
     }
 
     public MessageView edit(CurrentUser me, long id, String text) {
+        // The ticket first, as in every change. Nobody can close it while the text is saved.
+        String ticketNo = messages.findById(id).map(row -> row.getTicket().getTicketNo()).orElseThrow(ChatService::notFound);
+        tickets.lockByNo(ticketNo).orElseThrow(ChatService::notFound);
+        em.clear();
         ChatMessage message = messages.lockById(id).filter(row -> row.getSender().getId() == me.id()).orElseThrow(ChatService::notFound);
         Reader reader = access.reader(me);
         if (!access.isIn(reader, message.getTicket(), message.getChannel())) {
@@ -282,9 +295,7 @@ public class ChatService {
             revisions.save(new ChatMessageRevision(message, message.getBody(), clock.instant()));
             message.setBody(text.strip());
             message.setEditedAt(clock.instant());
-            List<Long> people = new ArrayList<>(access.people(message.getTicket(), message.getChannel()).stream().map(AppUser::getId).toList());
-            people.add(me.id());
-            live.chat(people, message.getTicket().getTicketNo(), message.getChannel().name());
+            live(message.getTicket(), message.getChannel());
         }
         return view(message, attached, reader, false);
     }

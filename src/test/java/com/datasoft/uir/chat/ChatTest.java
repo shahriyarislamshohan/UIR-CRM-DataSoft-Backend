@@ -132,6 +132,103 @@ class ChatTest extends TicketFlow {
             }
             browser.get("/chats").andExpect(jsonPath("$.total").value(0));
         }
+        // Also not that the ticket exists: the answer is the same as for a wrong number.
+        String unsent = submit(as(Role.ROOT_USER), "Private");
+        AppUser other = person(Role.ROOT_USER, save(data -> data.client()));
+        for (Browser browser : List.of(logIn(other), as(Role.ISSUE_ANALYZER), as(Role.DATASOFT_ADMIN), as(Role.DEVELOPER))) {
+            browser.get("/tickets/" + unsent + "/chats").andExpect(status().isNotFound());
+        }
+        logIn(other).get("/tickets/" + ticketNo + "/chats").andExpect(status().isNotFound());
+        as(Role.CLIENT_ADMIN).get("/tickets/" + unsent + "/chats").andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    /** A PM of another team who is asked in a dispute talks with the Analyzer, and never with the developers. */
+    @Test
+    void thePmWhoIsAskedTalksOnlyWithTheAnalyzer() throws Exception {
+        String ticketNo = planned();
+        AppUser asked = person(Role.PROJECT_MANAGER, null);
+        jdbc.sql("INSERT INTO ticket_return (ticket_id, reason, returned_by, returned_at) SELECT id, 'R', ?, submitted_at FROM ticket WHERE ticket_no = ?").params(analyzer.getId(), ticketNo).update();
+        jdbc.sql("""
+                INSERT INTO ticket_dispute (ticket_id, return_id, stage, client_reason, opened_by, opened_at, recheck_pm_id, pm_asked_at)
+                SELECT t.id, r.id, 'RECHECK', 'C', ?, t.submitted_at, ?, t.submitted_at FROM ticket t JOIN ticket_return r ON r.ticket_id = t.id WHERE t.ticket_no = ?""")
+                .params(supervisor.getId(), asked.getId(), ticketNo).update();
+        Browser browser = logIn(asked);
+        send(browser, ticketNo, ChatChannel.ANALYZER_PM, "I look at it").andExpect(status().isOk());
+        assertThat(titles(analyzer)).contains("New message in " + ticketNo);
+        browser.get(path(ticketNo, ChatChannel.PM_DEVELOPER)).andExpect(status().isNotFound());
+        browser.get("/tickets/" + ticketNo + "/chats").andExpect(jsonPath("$", hasSize(1)));
+    }
+
+    @Test
+    void whenTheTicketGoesBackThePmAndTheDevelopersLoseTheirChats() throws Exception {
+        String ticketNo = planned();
+        send(as(Role.PROJECT_MANAGER), ticketNo, ChatChannel.PM_DEVELOPER, "Start").andExpect(status().isOk());
+        send(as(Role.ISSUE_ANALYZER), ticketNo, ChatChannel.ANALYZER_PM, "Hello").andExpect(status().isOk());
+        act(as(Role.OVERALL_ADMIN), ticketNo, "admin-set-status", "\"holder\":\"CLIENT_SUPERVISOR\",\"adminReason\":\"x\"").andExpect(status().isOk());
+        for (ChatChannel channel : List.of(ChatChannel.ANALYZER_PM, ChatChannel.PM_DEVELOPER)) {
+            as(Role.PROJECT_MANAGER).get(path(ticketNo, channel)).andExpect(status().isNotFound());
+            as(Role.DEVELOPER).get(path(ticketNo, channel)).andExpect(status().isNotFound());
+        }
+        // The Analyzer keeps the old text, but nobody is there to write to.
+        as(Role.ISSUE_ANALYZER).get(path(ticketNo, ChatChannel.ANALYZER_PM)).andExpect(status().isOk()).andExpect(jsonPath("$.canWrite").value(false)).andExpect(jsonPath("$.closed").value(false));
+    }
+
+    @Test
+    void newPeopleOfEveryRoleReadTheOldMessages() throws Exception {
+        String ticketNo = planned();
+        send(as(Role.CLIENT_SUPERVISOR), ticketNo, ChatChannel.CLIENT_DATASOFT, "Old one").andExpect(status().isOk());
+        send(as(Role.ISSUE_ANALYZER), ticketNo, ChatChannel.ANALYZER_PM, "Old two").andExpect(status().isOk());
+        AppUser boss = person(Role.CLIENT_SUPERVISOR, client);
+        AppUser lamia = person(Role.ISSUE_ANALYZER, null);
+        AppUser shihab = person(Role.PROJECT_MANAGER, null);
+        jdbc.sql("INSERT INTO client_analyzer (client_id, analyzer_id, is_primary) VALUES (?, ?, FALSE)").params(client.getId(), lamia.getId()).update();
+        jdbc.sql("INSERT INTO project_team (client_id, name, pm_id) VALUES (?, 'Second', ?)").params(client.getId(), shihab.getId()).update();
+        act(as(Role.CLIENT_ADMIN), ticketNo, "reassign-supervisor", "\"supervisorId\":" + boss.getId()).andExpect(status().isOk());
+        act(as(Role.DATASOFT_ADMIN), ticketNo, "reassign-analyzer", "\"analyzerId\":" + lamia.getId()).andExpect(status().isOk());
+        act(as(Role.DATASOFT_ADMIN), ticketNo, "reassign-pm", "\"pmId\":" + shihab.getId()).andExpect(status().isOk());
+        logIn(boss).get(path(ticketNo, ChatChannel.CLIENT_DATASOFT)).andExpect(content().string(containsString("Old one")));
+        logIn(lamia).get(path(ticketNo, ChatChannel.CLIENT_DATASOFT)).andExpect(content().string(containsString("Old one")));
+        logIn(shihab).get(path(ticketNo, ChatChannel.ANALYZER_PM)).andExpect(content().string(containsString("Old two")));
+        as(Role.CLIENT_SUPERVISOR).get(path(ticketNo, ChatChannel.CLIENT_DATASOFT)).andExpect(status().isNotFound());
+        as(Role.ISSUE_ANALYZER).get(path(ticketNo, ChatChannel.CLIENT_DATASOFT)).andExpect(status().isNotFound());
+        as(Role.PROJECT_MANAGER).get(path(ticketNo, ChatChannel.ANALYZER_PM)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aSupervisorWhoSolvesItHasTheChatOnlyWithAnotherSupervisor() throws Exception {
+        String ticketNo = submit(as(Role.ROOT_USER), "Printer");
+        act(as(Role.CLIENT_SUPERVISOR), ticketNo, "start-review", "");
+        act(as(Role.CLIENT_SUPERVISOR), ticketNo, "solve-myself", "\"priority\":\"HIGH\"").andExpect(status().isOk());
+        // Alone: nobody to talk to.
+        as(Role.CLIENT_SUPERVISOR).get("/tickets/" + ticketNo + "/chats").andExpect(jsonPath("$", hasSize(1)));
+        AppUser boss = person(Role.CLIENT_SUPERVISOR, client);
+        act(as(Role.CLIENT_ADMIN), ticketNo, "reassign-supervisor", "\"supervisorId\":" + boss.getId()).andExpect(status().isOk());
+        send(logIn(boss), ticketNo, ChatChannel.SUPERVISOR_SOLVER, "How is it?").andExpect(status().isOk());
+        send(as(Role.CLIENT_SUPERVISOR), ticketNo, ChatChannel.SUPERVISOR_SOLVER, "Good").andExpect(status().isOk());
+        as(Role.CLIENT_SUPERVISOR).get(path(ticketNo, ChatChannel.REPORTER_SUPERVISOR)).andExpect(status().isNotFound());
+    }
+
+    /** They still have the ticket on paper, but cannot open it. */
+    @Test
+    void anAnalyzerWhoLeftTheClientGetsNoMessages() throws Exception {
+        String ticketNo = planned();
+        jdbc.sql("DELETE FROM client_analyzer WHERE client_id = ?").param(client.getId()).update();
+        send(as(Role.CLIENT_SUPERVISOR), ticketNo, ChatChannel.CLIENT_DATASOFT, "Hello").andExpect(status().is(422));
+        assertThat(titles(analyzer)).noneMatch(title -> title.contains("message"));
+    }
+
+    /** The backup develops the same ticket. One message is one message. */
+    @Test
+    void aBackupWhoIsInTheChatTooCountsOnce() throws Exception {
+        String ticketNo = planned();
+        jdbc.sql("UPDATE app_user SET backup_user_id = ? WHERE id = ?").params(second.getId(), developer.getId()).update();
+        jdbc.sql("INSERT INTO user_leave (user_id, start_date, end_date) VALUES (?, '2026-12-30', '2026-12-31')").param(developer.getId()).update();
+        send(as(Role.PROJECT_MANAGER), ticketNo, ChatChannel.PM_DEVELOPER, "Hello").andExpect(status().isOk());
+        assertThat(titles(second)).filteredOn(title -> title.contains("message")).containsExactly("New message in " + ticketNo);
+        jdbc.sql("UPDATE app_user SET full_name = 'Rakibul Hasan' WHERE id = ?").param(developer.getId()).update();
+        send(as(Role.PROJECT_MANAGER), ticketNo, ChatChannel.PM_DEVELOPER, "@Rakibul hello").andExpect(status().isOk());
+        assertThat(titles(second)).filteredOn(title -> title.contains("message")).containsExactly("New message in " + ticketNo);
+        assertThat(titles(second)).filteredOn(title -> title.contains("asks you")).hasSize(1);
     }
 
     @Test
@@ -224,6 +321,8 @@ class ChatTest extends TicketFlow {
         together(works);
         assertThat(ids).hasSize(3).containsOnly(ids.getFirst());
         assertThat(titles(supervisor)).filteredOn(title -> title.contains("message")).containsExactly("New message in " + ticketNo);
+        // The first answer was lost, and the person changed the text. The new text must not disappear.
+        as(Role.ROOT_USER).post(path(ticketNo, ChatChannel.REPORTER_SUPERVISOR), body.replace("Hello", "Hello again")).andExpect(status().is(422));
         // The number of a message cannot be used to look into another chat.
         String other = submit(as(Role.ROOT_USER), "Scanner");
         as(Role.ROOT_USER).post(path(other, ChatChannel.REPORTER_SUPERVISOR), body).andExpect(status().is(422));

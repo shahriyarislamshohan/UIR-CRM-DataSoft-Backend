@@ -2,6 +2,7 @@ package com.datasoft.uir.live;
 
 import com.datasoft.uir.config.UirProperties;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.messaging.simp.config.ChannelRegistration;
@@ -27,7 +28,7 @@ class LiveConfig implements WebSocketMessageBrokerConfigurer {
     private final LiveConnections connections;
     private final TaskScheduler scheduler;
 
-    LiveConfig(UirProperties properties, LiveConnections connections, @Lazy TaskScheduler scheduler) {
+    LiveConfig(UirProperties properties, LiveConnections connections, @Lazy @Qualifier("messageBrokerTaskScheduler") TaskScheduler scheduler) {
         this.properties = properties;
         this.connections = connections;
         this.scheduler = scheduler;
