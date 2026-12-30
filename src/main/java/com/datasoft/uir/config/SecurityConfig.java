@@ -55,7 +55,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/tickets/{ticketNo}/history").hasAuthority("HISTORY_VIEW")
                         .requestMatchers(HttpMethod.GET, "/api/v1/tickets", "/api/v1/tickets/{ticketNo}",
                                 "/api/v1/tickets/{ticketNo}/tracking", "/api/v1/tickets/{ticketNo}/choices",
-                                "/api/v1/tickets/{ticketNo}/datasoft-preview", "/api/v1/tickets/{ticketNo}/route-suggestion", "/api/v1/files/{id}").authenticated()
+                                "/api/v1/tickets/{ticketNo}/datasoft-preview", "/api/v1/tickets/{ticketNo}/route-suggestion",
+                                "/api/v1/tickets/{ticketNo}/deadline-suggestion", "/api/v1/files/{id}").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/tickets/{ticketNo}/actions/{action}", "/api/v1/tickets/{ticketNo}/notes",
                                 "/api/v1/tickets/{ticketNo}/dispute/ask-pm", "/api/v1/tickets/{ticketNo}/dispute/pm-opinion",
                                 "/api/v1/tickets/{ticketNo}/dispute/recheck", "/api/v1/tickets/{ticketNo}/dispute/proposal",
@@ -69,6 +70,9 @@ public class SecurityConfig {
                         // The Datasoft Administrator reads clients and their products to build the teams.
                         .requestMatchers(HttpMethod.GET, "/api/v1/clients", "/api/v1/clients/{id}/readiness", "/api/v1/clients/{id}/products",
                                 "/api/v1/clients/{id}/logo").hasAnyAuthority("CLIENT_MANAGE", "DATASOFT_MEMBER_MANAGE")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/my-work").hasAuthority("TICKET_DEVELOP")
+                        // Only the PM of this team, which Workload checks.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/teams/{id}/workload").hasAuthority("TICKET_PLAN")
                         .requestMatchers("/api/v1/teams", "/api/v1/teams/{id}", "/api/v1/clients/{id}/analyzers").hasAuthority("DATASOFT_MEMBER_MANAGE")
                         .requestMatchers("/api/v1/clients", "/api/v1/clients/{id}", "/api/v1/clients/{id}/first-admin", "/api/v1/clients/{id}/logo",
                                 "/api/v1/clients/{id}/products", "/api/v1/products").hasAuthority("CLIENT_MANAGE")

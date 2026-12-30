@@ -1,17 +1,20 @@
 package com.datasoft.uir.ticket.action;
 
+import static com.datasoft.uir.ticket.action.ActionRunner.broken;
+
 import com.datasoft.uir.client.Coverage;
 import com.datasoft.uir.client.Coverage.TeamOfClient;
 import com.datasoft.uir.deadline.DeadlineService;
 import com.datasoft.uir.team.ProjectTeam;
 import com.datasoft.uir.ticket.domain.InfoRequestKind;
+import com.datasoft.uir.ticket.domain.Priority;
 import com.datasoft.uir.ticket.domain.Ticket;
-import com.datasoft.uir.ticket.domain.TicketAssignmentRepository;
 import com.datasoft.uir.ticket.domain.TicketInfoRequestRepository;
 import com.datasoft.uir.ticket.domain.TicketRoute;
 import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.AppUserRepository;
+import com.datasoft.uir.user.Backups;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Optional;
@@ -21,16 +24,18 @@ import org.springframework.stereotype.Component;
 @Component
 class Handing {
 
-    private final TicketAssignmentRepository assignments;
+    private final Developers developers;
+    private final Backups backups;
     private final TicketInfoRequestRepository questions;
     private final Coverage coverage;
     private final AppUserRepository users;
     private final DeadlineService deadlines;
     private final EntityManager em;
 
-    Handing(TicketAssignmentRepository assignments, TicketInfoRequestRepository questions, Coverage coverage, AppUserRepository users,
+    Handing(Developers developers, Backups backups, TicketInfoRequestRepository questions, Coverage coverage, AppUserRepository users,
             DeadlineService deadlines, EntityManager em) {
-        this.assignments = assignments;
+        this.developers = developers;
+        this.backups = backups;
         this.questions = questions;
         this.coverage = coverage;
         this.users = users;
@@ -74,19 +79,93 @@ class Handing {
 
     /** The work at Datasoft stops, wherever it is, and the supervisor chooses again. */
     void backToTheClient(Step step) {
+        stopWork(step, "The client solves it: " + step.ticket.getTicketNo());
+        step.ticket.setRoute(TicketRoute.INTERNAL);
+        step.moveTo(TicketStatus.IN_REVIEW);
+    }
+
+    /** Nobody at Datasoft works on it any more, and the deadline does not count. title is for the PM or administrator who had it, or null. */
+    void stopWork(Step step, String title) {
         Ticket ticket = step.ticket;
-        step.inform(ticket.getPm(), "The client solves it: " + ticket.getTicketNo());
-        step.inform(ticket.getGeneralAdmin(), "The client solves it: " + ticket.getTicketNo());
-        assignments.active(ticket.getId()).forEach(work -> {
-            work.setEndedAt(step.now);
-            step.inform(work.getDeveloper(), "You do not have to work on this any more: " + ticket.getTicketNo());
-        });
+        if (title != null) {
+            step.inform(ticket.getPm(), title);
+            step.inform(ticket.getGeneralAdmin(), title);
+        }
+        developers.endAll(step);
         questions.open(ticket.getId(), InfoRequestKind.CLIENT).ifPresent(row -> row.setAnsweredAt(step.now));
         deadlines.cancel(ticket, step.now);
         clearDatasoftPeople(ticket);
         ticket.setStatusBeforeWait(null);
         ticket.setHoldReasonCode(null);
-        ticket.setRoute(TicketRoute.INTERNAL);
-        step.moveTo(TicketStatus.IN_REVIEW);
+    }
+
+    /** Before the Overall Administrator moves a ticket: nothing from the work inside the office, or from an old solution, may stay. */
+    void clearTheInside(Step step) {
+        Ticket ticket = step.ticket;
+        step.inform(ticket.getInternalSolver(), "You do not have to work on this any more: " + ticket.getTicketNo());
+        questions.open(ticket.getId(), InfoRequestKind.REPORTER).ifPresent(row -> row.setAnsweredAt(step.now));
+        ticket.setInternalSolver(null);
+        ticket.setInternalStartedAt(null);
+        ticket.setHoldReasonText(null);
+        ticket.setSolutionNote(null);
+        ticket.setSolvedAt(null);
+        ticket.setReporterFeedback(null);
+        ticket.setCloseRemindAt(null);
+        ticket.setAutoCloseAt(null);
+    }
+
+    /** The ticket is with the Analyzer of the client. The caller checked that Datasoft can take it (5.4). */
+    void arrive(Step step) {
+        Ticket ticket = step.ticket;
+        AppUser main = coverage.mainAnalyzer(ticket.getClient().getId()).orElseThrow();
+        long analyzerId = users.backupOnLeave(main.getId(), backups.today()).orElse(main).getId();
+        AppUser analyzer = users.hold(analyzerId).orElseThrow(() -> broken("The Analyzer was turned off a moment ago. Please try again."));
+        ticket.setRoute(TicketRoute.DATASOFT_DEV);
+        step.moveTo(TicketStatus.WITH_DATASOFT);
+        ticket.setSentToDatasoftAt(step.now);
+        ticket.setAnalyzer(analyzer);
+        clearDatasoftPeople(ticket);
+        // Work from inside the office is private, also when the ticket comes to Datasoft later (4.4).
+        deadlines.cancel(ticket, step.now);
+        ticket.setSolutionNote(null);
+    }
+
+    /** A request without coding. UIR fills in the deadline. */
+    void startGeneral(Step step, AppUser admin, String title) {
+        Ticket ticket = step.ticket;
+        ticket.setGeneralAdmin(admin);
+        ticket.setRoute(TicketRoute.DATASOFT_GENERAL);
+        step.moveTo(TicketStatus.PLANNED);
+        // Nobody picks a date here, so LOW gets the time of NORMAL (5.3).
+        Priority priority = ticket.getReportedUrgency() == Priority.LOW ? Priority.NORMAL : ticket.getReportedUrgency();
+        deadlines.start(ticket, priority, null, step.actor, step.now, null);
+        step.needs(admin, title, priority == Priority.CRITICAL);
+    }
+
+    boolean isOnLeave(AppUser user) {
+        return users.isOnLeave(user.getId(), backups.today());
+    }
+
+    /** The work is done, and the client must check it. The same for both sides. */
+    void solved(Step step, String note) {
+        Ticket ticket = step.ticket;
+        step.moveTo(TicketStatus.SOLVED);
+        ticket.setPmCheckPending(false);
+        ticket.setHoldReasonCode(null);
+        ticket.setHoldReasonText(null);
+        ticket.setSolutionNote(note.strip());
+        ticket.setSolvedAt(step.now);
+        ticket.setReporterFeedback(null);
+        deadlines.finish(ticket, step.now);
+        deadlines.startClosing(ticket, step.now);
+    }
+
+    /** After Datasoft solved it. */
+    void tellSolved(Step step) {
+        Ticket ticket = step.ticket;
+        step.needs(ticket.getReporter(), "Please check the fix: " + ticket.getTicketNo());
+        step.needs(ticket.getSupervisor(), "Solved: " + ticket.getTicketNo());
+        step.inform(ticket.getAnalyzer(), "Solved: " + ticket.getTicketNo());
+        developers.active(ticket).forEach(work -> step.inform(work.getDeveloper(), "Solved: " + ticket.getTicketNo()));
     }
 }

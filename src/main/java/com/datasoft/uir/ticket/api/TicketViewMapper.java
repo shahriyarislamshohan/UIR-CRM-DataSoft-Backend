@@ -164,7 +164,7 @@ class TicketViewMapper {
         Visibility[] kinds = leads ? new Visibility[] {Visibility.DATASOFT, Visibility.PM_TEAM, Visibility.BOTH} : new Visibility[] {Visibility.DATASOFT, Visibility.BOTH};
         return new PmTicketView(ticket.getTicketNo(), ticket.getTitle(), ticket.getClientProduct().getName(), ticket.getClient().getName(), ticket.getStatus(),
                 c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
-                People.withNow(ticket, false, c.adminsDecide(), reader), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
+                withNow(People.withNow(ticket, false, c.adminsDecide(), reader), leads ? names(ticket) : List.of()), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(false, true), returned(c, true), forDatasoft(c.dispute(), reader), ticket.getHoldReasonCode(), solutionForDatasoft(ticket),
                 ticket.getCloseReason(), linkedForDatasoft(ticket), null, notes(ticket, reader, kinds), ticket.getDatasoftSummary(), ticket.getRoute(),
@@ -177,13 +177,22 @@ class TicketViewMapper {
                 row.getWorkStatus(), row.getPendingReasonCode(), row.getPendingNote(), row.getDoneNote(), row.getAssignedAt())).toList();
     }
 
+    /** "Development team" with the names, only for the readers who may know them (4.4). */
+    private static String withNow(String known, List<String> developers) {
+        return known.equals(People.DEVELOPERS) && !developers.isEmpty() ? String.join(" and ", developers) : known;
+    }
+
+    private List<String> names(Ticket ticket) {
+        return assignments.active(ticket.getId()).stream().map(row -> row.getDeveloper().getFullName()).toList();
+    }
+
     private DeveloperTicketView forDeveloper(Ticket ticket, Reader reader) {
         Common c = common(ticket);
         List<TicketAssignment> all = assignments.active(ticket.getId());
         TicketAssignment mine = all.stream().filter(row -> reader.is(row.getDeveloper())).findFirst().orElseThrow();
         return new DeveloperTicketView(ticket.getTicketNo(), ticket.getTitle(), ticket.getClientProduct().getName(), ticket.getClient().getName(), ticket.getStatus(),
                 c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
-                People.withNow(ticket, false, c.adminsDecide(), reader), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
+                withNow(People.withNow(ticket, false, c.adminsDecide(), reader), List.of(mine.getDeveloper().getFullName())), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(false, true), ticket.getHoldReasonCode(), solutionForDatasoft(ticket), ticket.getCloseReason(), linkedForDatasoft(ticket), null,
                 ownNotes(ticket, reader), ticket.getDatasoftSummary(), name(ticket.getPm()), mine.getWorkStatus(), mine.getPendingReasonCode(),
@@ -235,7 +244,7 @@ class TicketViewMapper {
         Common c = common(ticket);
         return new AdminTicketView(ticket.getTicketNo(), ticket.getTitle(), ticket.getClientProduct().getName(), ticket.getClient().getName(), ticket.getStatus(),
                 c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
-                People.withNow(ticket, c.reporterIsAsked(), c.adminsDecide(), reader), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
+                withNow(People.withNow(ticket, c.reporterIsAsked(), c.adminsDecide(), reader), names(ticket)), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(true, true), returned(c, true), forDatasoft(c.dispute(), reader), ticket.getHoldReasonCode(), ticket.getSolutionNote(), ticket.getCloseReason(), linked(ticket), null,
                 notes(ticket, reader, Visibility.values()), ticket.getDatasoftSummary(), ticket.getRoute(), name(ticket.getAnalyzer()), name(ticket.getPm()),

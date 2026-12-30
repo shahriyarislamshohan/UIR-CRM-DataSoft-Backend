@@ -1,7 +1,5 @@
 package com.datasoft.uir.team;
 
-import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
-
 import com.datasoft.uir.auth.CurrentUser;
 import com.datasoft.uir.auth.Me;
 import com.datasoft.uir.common.paging.PageQuery;
@@ -22,15 +20,17 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** UC5 and UC14. The workload comes in phase 6. */
+/** UC5 and UC14. */
 @RestController
 @RequestMapping("/api/v1")
 public class TeamController {
 
     private final TeamAdmin admin;
+    private final Workload workload;
 
-    public TeamController(TeamAdmin admin) {
+    public TeamController(TeamAdmin admin, Workload workload) {
         this.admin = admin;
+        this.workload = workload;
     }
 
     @GetMapping("/teams")
@@ -54,8 +54,8 @@ public class TeamController {
     }
 
     @GetMapping("/teams/{id}/workload")
-    List<DeveloperWorkload> workload(@PathVariable long id) {
-        throw notBuiltYet();
+    List<DeveloperWorkload> workload(@Me CurrentUser me, @PathVariable long id) {
+        return workload.ofTeam(me, id);
     }
 
     /** worksFor has the client companies of a developer. */
@@ -79,6 +79,6 @@ public class TeamController {
     }
 
     /** Only for the PM of the team and the Overall Administrator. */
-    record DeveloperWorkload(long developerId, String fullName, int openTickets, int late, boolean onLeave) {
+    public record DeveloperWorkload(long developerId, @NotNull String fullName, int openTickets, int late, boolean onLeave) {
     }
 }

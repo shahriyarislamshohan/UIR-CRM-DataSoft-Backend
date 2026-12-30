@@ -1,11 +1,15 @@
 package com.datasoft.uir.ticket;
 
 import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.notification.NotificationLevel;
+import com.datasoft.uir.notification.NotificationType;
+import com.datasoft.uir.notification.Notifier;
 import com.datasoft.uir.ticket.action.Texts;
 import com.datasoft.uir.ticket.domain.ActorRole;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketAction;
 import com.datasoft.uir.ticket.domain.TicketEvent;
+import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.ticket.domain.Visibility;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.Role;
@@ -31,10 +35,12 @@ public class OpenWork {
     public record OpenTicketsOfPm(@NotNull String pmName, int openTickets) {
     }
 
+    private final Notifier notifier;
     private final EntityManager em;
     private final Clock clock;
 
-    public OpenWork(EntityManager em, Clock clock) {
+    public OpenWork(Notifier notifier, EntityManager em, Clock clock) {
+        this.notifier = notifier;
         this.em = em;
         this.clock = clock;
     }
@@ -78,6 +84,14 @@ public class OpenWork {
                 GROUP BY p.id, p.fullName ORDER BY p.fullName""", Object[].class)
                 .setParameter("user", developerId).getResultList().stream()
                 .map(row -> new OpenTicketsOfPm((String) row[0], ((Long) row[1]).intValue())).toList();
+    }
+
+    /** The tickets of a developer are not given to anyone here. Each PM chooses, so each PM must know it. */
+    public void tellPms(AppUser developer, CurrentUser by) {
+        em.createQuery("SELECT t" + openTickets(Role.DEVELOPER), Ticket.class).setParameter("user", developer.getId()).getResultList().stream()
+                .filter(ticket -> ticket.getStatus() != TicketStatus.SOLVED)
+                .forEach(ticket -> notifier.tell(ticket.getPm(), by.id(), NotificationType.NEEDS_ME, NotificationLevel.IMPORTANT, ticket,
+                        "Please choose another developer: " + ticket.getTicketNo(), "The account of " + developer.getFullName() + " was turned off."));
     }
 
     /** Gives all open tickets to another person of the same role and writes it in the history of each ticket. */

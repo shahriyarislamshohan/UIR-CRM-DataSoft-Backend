@@ -1,6 +1,7 @@
 package com.datasoft.uir.ticket.api;
 
 import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.client.ClientAnalyzerRepository;
 import com.datasoft.uir.client.ClientProductRepository;
 import com.datasoft.uir.client.Coverage;
 import com.datasoft.uir.common.error.ApiException;
@@ -14,14 +15,18 @@ import com.datasoft.uir.deadline.TicketDeadlineRepository;
 import com.datasoft.uir.file.AttachmentOwner;
 import com.datasoft.uir.file.AttachmentRepository;
 import com.datasoft.uir.file.FileService;
+import com.datasoft.uir.team.Workload;
 import com.datasoft.uir.ticket.access.Reader;
 import com.datasoft.uir.ticket.access.TicketAccess;
 import com.datasoft.uir.ticket.action.ActionRules;
 import com.datasoft.uir.ticket.action.IntakeService;
 import com.datasoft.uir.ticket.action.Texts;
+import com.datasoft.uir.ticket.api.TicketController.BoardCard;
 import com.datasoft.uir.ticket.api.TicketController.DatasoftPreview;
 import com.datasoft.uir.ticket.api.TicketController.DeadlineChoice;
+import com.datasoft.uir.ticket.api.TicketController.DeadlineSuggestion;
 import com.datasoft.uir.ticket.api.TicketController.HistoryLine;
+import com.datasoft.uir.ticket.api.TicketController.MyWork;
 import com.datasoft.uir.ticket.api.TicketController.NewTicketForm;
 import com.datasoft.uir.ticket.api.TicketController.PersonChoice;
 import com.datasoft.uir.ticket.api.TicketController.PmChoice;
@@ -37,10 +42,12 @@ import com.datasoft.uir.ticket.api.TicketController.TrackingView;
 import com.datasoft.uir.ticket.domain.Priority;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketAction;
+import com.datasoft.uir.ticket.domain.TicketAssignment;
 import com.datasoft.uir.ticket.domain.TicketEventRepository;
 import com.datasoft.uir.ticket.domain.TicketRoute;
 import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.ticket.domain.Visibility;
+import com.datasoft.uir.ticket.domain.WorkStatus;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.AppUserRepository;
 import com.datasoft.uir.user.Backups;
@@ -85,6 +92,8 @@ class TicketReads {
     private final AppUserRepository users;
     private final Coverage coverage;
     private final IntakeService intake;
+    private final Workload workload;
+    private final ClientAnalyzerRepository analyzers;
     private final AttachmentRepository files;
     private final Backups backups;
     private final SettingsService settings;
@@ -94,7 +103,7 @@ class TicketReads {
 
     TicketReads(TicketAccess access, TicketViewMapper mapper, ActionRules rules, TicketDeadlineRepository deadlineRows, DeadlineService deadlines,
             TicketEventRepository events, ClientProductRepository products, AppUserRepository users, Coverage coverage, IntakeService intake,
-            AttachmentRepository files, Backups backups, SettingsService settings, EntityManager em, JdbcClient jdbc, Clock clock) {
+            Workload workload, ClientAnalyzerRepository analyzers, AttachmentRepository files, Backups backups, SettingsService settings, EntityManager em, JdbcClient jdbc, Clock clock) {
         this.access = access;
         this.mapper = mapper;
         this.rules = rules;
@@ -105,6 +114,8 @@ class TicketReads {
         this.users = users;
         this.coverage = coverage;
         this.intake = intake;
+        this.workload = workload;
+        this.analyzers = analyzers;
         this.files = files;
         this.backups = backups;
         this.settings = settings;
@@ -291,7 +302,7 @@ class TicketReads {
         Ticket ticket = access.find(reader, ticketNo);
         List<TicketAction> actions = rules.available(reader, ticket);
         long clientId = ticket.getClient().getId();
-        boolean plans = actions.contains(TicketAction.ASSIGN_SOLVER) || actions.contains(TicketAction.SOLVE_MYSELF);
+        boolean plans = actions.contains(TicketAction.PLAN) || actions.contains(TicketAction.ASSIGN_SOLVER) || actions.contains(TicketAction.SOLVE_MYSELF);
         AppUser supervisor = ticket.getSupervisor();
         boolean onLeave = actions.contains(TicketAction.REASSIGN_SUPERVISOR) && users.isOnLeave(supervisor.getId(), backups.today());
         return new TicketChoices(
@@ -300,7 +311,54 @@ class TicketReads {
                 plans ? deadlineChoices() : List.of(),
                 actions.contains(TicketAction.SEND_TO_DATASOFT) ? products(clientId) : List.of(), pms(ticket, actions),
                 actions.contains(TicketAction.ROUTE_TO_GENERAL) ? users.others(0, Role.DATASOFT_ADMIN, null, UserStatus.ACTIVE).stream()
-                        .map(user -> new PersonChoice(user.getId(), user.getFullName(), 0, false)).toList() : List.of());
+                        .map(user -> new PersonChoice(user.getId(), user.getFullName(), 0, false)).toList() : List.of(),
+                actions.contains(TicketAction.PLAN) || actions.contains(TicketAction.CHANGE_ASSIGNEES)
+                        ? workload.forTicket(ticket.getTeam() == null ? null : ticket.getTeam().getId(), ticket.getId()) : List.of(),
+                actions.contains(TicketAction.REASSIGN_ANALYZER) ? others(analyzers.active(clientId), ticket.getAnalyzer()) : List.of(),
+                actions.contains(TicketAction.REASSIGN_PM) ? newPms(ticket) : List.of());
+    }
+
+    private static List<PersonChoice> others(List<AppUser> all, AppUser now) {
+        return all.stream().filter(user -> !user.getId().equals(now.getId())).map(user -> new PersonChoice(user.getId(), user.getFullName(), 0, false)).toList();
+    }
+
+    private List<PersonChoice> newPms(Ticket ticket) {
+        Map<Long, PersonChoice> all = new LinkedHashMap<>();
+        coverage.teams(ticket.getClient().getId(), ticket.getClientProduct().getId()).stream().filter(team -> team.pmId() != ticket.getPm().getId())
+                .forEach(team -> all.putIfAbsent(team.pmId(), new PersonChoice(team.pmId(), team.pmName(), 0, false)));
+        return List.copyOf(all.values());
+    }
+
+    DeadlineSuggestion deadlineSuggestion(CurrentUser me, String ticketNo, Priority priority) {
+        access.find(access.reader(me), ticketNo);
+        return new DeadlineSuggestion(priority, deadlines.suggest(priority, clock.instant()).orElse(null));
+    }
+
+    // ---- the board of a developer (UC15)
+
+    MyWork myWork(CurrentUser me, PageQuery paging) {
+        if (me.role() != Role.DEVELOPER) {
+            throw new ApiException(ErrorCode.FORBIDDEN, "Only developers have a board.");
+        }
+        Reader reader = access.reader(me);
+        String mine = " FROM TicketAssignment w JOIN w.ticket t WHERE w.developer.id IN :acting AND w.endedAt IS NULL AND ";
+        List<TicketAssignment> open = em.createQuery("SELECT w" + mine + "w.workStatus <> 'DONE' ORDER BY CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt, t.id",
+                TicketAssignment.class).setParameter("acting", reader.actingIds()).getResultList();
+        List<TicketAssignment> done = em.createQuery("SELECT w" + mine + "w.workStatus = 'DONE' ORDER BY t.updatedAt DESC, t.id DESC", TicketAssignment.class)
+                .setParameter("acting", reader.actingIds()).setFirstResult(paging.page() * paging.size()).setMaxResults(paging.size()).getResultList();
+        long count = em.createQuery("SELECT COUNT(w)" + mine + "w.workStatus = 'DONE'", Long.class).setParameter("acting", reader.actingIds()).getSingleResult();
+        return new MyWork(cards(open.stream().filter(work -> work.getWorkStatus() == WorkStatus.TODO).toList(), reader),
+                cards(open.stream().filter(work -> work.getWorkStatus() != WorkStatus.TODO).toList(), reader),
+                new PageResponse<>(cards(done, reader), paging.page(), paging.size(), count));
+    }
+
+    private List<BoardCard> cards(List<TicketAssignment> works, Reader reader) {
+        List<TicketRow> rows = rows(works.stream().map(TicketAssignment::getTicket).toList(), reader, clock.instant());
+        List<BoardCard> cards = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            cards.add(new BoardCard(rows.get(i), works.get(i).getPendingReasonCode()));
+        }
+        return cards;
     }
 
     private List<ProductChoice> products(long clientId) {

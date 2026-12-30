@@ -63,9 +63,19 @@ public class ActionRules {
         SUPERVISOR((reader, facts) -> reader.role() == Role.CLIENT_SUPERVISOR && reader.is(facts.ticket().getSupervisor())),
         /** An Internal Solver, or a supervisor who solves it. */
         SOLVER((reader, facts) -> reader.ofClient() && reader.is(facts.ticket().getInternalSolver())),
+        DATASOFT_ADMIN((reader, facts) -> reader.role() == Role.DATASOFT_ADMIN),
+        /** The administrator who got this general request. */
+        GENERAL_ADMIN((reader, facts) -> reader.role() == Role.DATASOFT_ADMIN && reader.is(facts.ticket().getGeneralAdmin())),
+        /** Only developers who work on the ticket can see it. TicketAccess checked it already. */
+        DEVELOPER((reader, facts) -> reader.role() == Role.DEVELOPER),
+        /** Only by the Overall Administrator, who needs no relation. */
+        NOBODY_ELSE((reader, facts) -> false),
         /** Every Analyzer who is linked to the client. TicketAccess checked the link already. */
         ANALYZER((reader, facts) -> reader.role() == Role.ISSUE_ANALYZER),
         PM((reader, facts) -> reader.role() == Role.PROJECT_MANAGER && reader.is(facts.ticket().getPm())),
+        /** Who planned it: the PM, or the administrator of a general request. */
+        PLANNER((reader, facts) -> facts.ticket().getRoute() == TicketRoute.DATASOFT_GENERAL ? GENERAL_ADMIN.fits.test(reader, facts) && reader.may("TICKET_GENERAL")
+                : PM.fits.test(reader, facts) && reader.may("TICKET_PLAN")),
         /** The PM who was asked for an opinion in the dispute. */
         ASKED_PM((reader, facts) -> reader.role() == Role.PROJECT_MANAGER && facts.dispute() != null && reader.is(facts.dispute().getRecheckPm())),
         /** An administrator of one side. The permission alone is not enough: a supervisor is a party in the dispute. */
@@ -102,6 +112,14 @@ public class ActionRules {
     /** Every action of Datasoft needs a route that is not INTERNAL. Otherwise an Analyzer could act on a ticket that went back (5.1). */
     private static boolean atDatasoft(Facts facts) {
         return facts.ticket().getRoute() != TicketRoute.INTERNAL;
+    }
+
+    private static boolean withThePm(Facts facts) {
+        return facts.ticket().getRoute() == TicketRoute.DATASOFT_DEV && facts.ticket().getPm() != null;
+    }
+
+    private static boolean general(Facts facts) {
+        return facts.ticket().getRoute() == TicketRoute.DATASOFT_GENERAL;
     }
 
     /** Not with a PM, and nobody waits for a recheck. */
@@ -153,6 +171,22 @@ public class ActionRules {
         rule(TicketAction.ASK_CLIENT, Who.ANALYZER, "TICKET_ANALYZE", EnumSet.of(WITH_DATASOFT, PLANNED, IN_PROGRESS, ON_HOLD), ActionRules::atDatasoft);
         rule(TicketAction.RETURN, Who.ANALYZER, "TICKET_ANALYZE", arrived, facts -> withTheAnalyzer(facts) && !facts.decidedFor(ProblemOwner.DATASOFT));
         rule(TicketAction.PLAN, Who.PM, "TICKET_PLAN", arrived, ActionRules::atDatasoft);
+        Set<TicketStatus> open = EnumSet.of(PLANNED, IN_PROGRESS, ON_HOLD);
+        rule(TicketAction.PM_SEND_BACK, Who.PM, "TICKET_PLAN", EnumSet.of(WITH_DATASOFT, PLANNED, IN_PROGRESS, ON_HOLD), ActionRules::withThePm);
+        rule(TicketAction.CHANGE_ASSIGNEES, Who.PM, "TICKET_PLAN", open, ActionRules::withThePm);
+        rule(TicketAction.CHANGE_DEADLINE, Who.PLANNER, null, open, ActionRules::atDatasoft);
+        rule(TicketAction.SET_WORK_STATUS, Who.DEVELOPER, "TICKET_DEVELOP", open, ActionRules::withThePm);
+        rule(TicketAction.ASK_PM_FOR_HELP, Who.DEVELOPER, "TICKET_DEVELOP", open, ActionRules::withThePm);
+        rule(TicketAction.APPROVE_FIX, Who.PM, "TICKET_PLAN", EnumSet.of(IN_PROGRESS), facts -> withThePm(facts) && facts.ticket().isPmCheckPending());
+        rule(TicketAction.REJECT_FIX, Who.PM, "TICKET_PLAN", EnumSet.of(IN_PROGRESS), facts -> withThePm(facts) && facts.ticket().isPmCheckPending());
+        rule(TicketAction.START_GENERAL, Who.GENERAL_ADMIN, "TICKET_GENERAL", EnumSet.of(PLANNED, ON_HOLD), ActionRules::general);
+        rule(TicketAction.HOLD_GENERAL, Who.GENERAL_ADMIN, "TICKET_GENERAL", EnumSet.of(IN_PROGRESS), ActionRules::general);
+        rule(TicketAction.SOLVE_GENERAL, Who.GENERAL_ADMIN, "TICKET_GENERAL", open, ActionRules::general);
+        rule(TicketAction.GENERAL_NEEDS_CODING, Who.GENERAL_ADMIN, "TICKET_GENERAL", open, ActionRules::general);
+        rule(TicketAction.REASSIGN_ANALYZER, Who.DATASOFT_ADMIN, null, notClosed, facts -> facts.ticket().getAnalyzer() != null);
+        rule(TicketAction.REASSIGN_PM, Who.DATASOFT_ADMIN, null, notClosed, facts -> facts.ticket().getPm() != null);
+        // Moving the ticket during a dispute would decide it without the other side (D9).
+        rule(TicketAction.ADMIN_SET_STATUS, Who.NOBODY_ELSE, null, notClosed, facts -> !facts.disputeIsOpen());
         rule(TicketAction.DISPUTE_ASK_PM, Who.ANALYZER, "TICKET_ANALYZE", notClosed,
                 facts -> facts.disputeIsAt(DisputeStage.RECHECK) && facts.dispute().getPmOpinionAt() == null);
         rule(TicketAction.DISPUTE_PM_OPINION, Who.ASKED_PM, null, notClosed,

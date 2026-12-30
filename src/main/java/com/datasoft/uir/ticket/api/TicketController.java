@@ -1,7 +1,5 @@
 package com.datasoft.uir.ticket.api;
 
-import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
-
 import com.datasoft.uir.auth.CurrentUser;
 import com.datasoft.uir.auth.Me;
 import com.datasoft.uir.common.error.ErrorCode;
@@ -12,8 +10,10 @@ import com.datasoft.uir.file.FileView;
 import com.datasoft.uir.ticket.action.DisputeService;
 import com.datasoft.uir.ticket.action.SubmitService;
 import com.datasoft.uir.ticket.action.SubmitService.NewTicket;
+import com.datasoft.uir.team.TeamController.DeveloperWorkload;
 import com.datasoft.uir.ticket.action.ActionRunner.Ask;
 import com.datasoft.uir.ticket.action.TicketActionService;
+import com.datasoft.uir.ticket.domain.HoldReason;
 import com.datasoft.uir.ticket.domain.Priority;
 import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.ticket.domain.Visibility;
@@ -149,8 +149,8 @@ public class TicketController {
     }
 
     @GetMapping("/tickets/{ticketNo}/deadline-suggestion")
-    DeadlineSuggestion deadlineSuggestion(@PathVariable String ticketNo, @RequestParam Priority priority) {
-        throw notBuiltYet();
+    DeadlineSuggestion deadlineSuggestion(@Me CurrentUser me, @PathVariable String ticketNo, @RequestParam Priority priority) {
+        return reads.deadlineSuggestion(me, ticketNo, priority);
     }
 
     @PostMapping("/tickets/{ticketNo}/notes")
@@ -191,8 +191,8 @@ public class TicketController {
 
     /** The paging is for the finished work. The open work is always complete. */
     @GetMapping("/my-work")
-    MyWork myWork(@Valid @ParameterObject PageQuery paging) {
-        throw notBuiltYet();
+    MyWork myWork(@Me CurrentUser me, @Valid @ParameterObject PageQuery paging) {
+        return reads.myWork(me, paging);
     }
 
     /** The only names that sort accepts. */
@@ -232,8 +232,10 @@ public class TicketController {
     record PmChoice(long id, @NotNull String fullName, Long teamId, String teamName, boolean suggested) {
     }
 
+    /** developers have names, so only someone who may plan this ticket gets them. */
     record TicketChoices(List<PersonChoice> solvers, List<PersonChoice> supervisors, boolean supervisorIsOnLeave, List<DeadlineChoice> deadlines,
-            List<ProductChoice> products, List<PmChoice> pms, List<PersonChoice> datasoftAdmins) {
+            List<ProductChoice> products, List<PmChoice> pms, List<PersonChoice> datasoftAdmins,
+            List<DeveloperWorkload> developers, List<PersonChoice> newAnalyzers, List<PersonChoice> newPms) {
     }
 
     record DraftView(long id, Long productId, String title, String description, Priority urgency, Instant issueStartedAt, List<FileView> files,
@@ -276,7 +278,7 @@ public class TicketController {
     }
 
     /** dueAt is null for LOW: the PM chooses the date. */
-    record DeadlineSuggestion(Priority priority, Instant dueAt) {
+    record DeadlineSuggestion(@NotNull Priority priority, Instant dueAt) {
     }
 
     record NoteRequest(@NotNull Long expectedVersion, @NotNull Visibility visibility, @NotBlank @Size(max = 5000) String text,
@@ -298,6 +300,10 @@ public class TicketController {
     record ConfirmProposalRequest(@NotNull Long expectedVersion, @Size(max = 1000) String adminReason) {
     }
 
-    record MyWork(List<TicketRow> todo, List<TicketRow> working, PageResponse<TicketRow> done) {
+    /** pendingReason is set while the developer waits. */
+    record BoardCard(@NotNull TicketRow ticket, HoldReason pendingReason) {
+    }
+
+    record MyWork(List<BoardCard> todo, List<BoardCard> working, @NotNull PageResponse<BoardCard> done) {
     }
 }

@@ -6,6 +6,10 @@ import com.datasoft.uir.client.ClientProduct;
 import com.datasoft.uir.client.Product;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.Role;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
@@ -69,6 +73,23 @@ public abstract class TicketFlow extends FlowTest {
 
     protected String submit(Browser root, String title) throws Exception {
         return root.read(root.post("/tickets", newTicketBody(title, ""))).path("ticketNo").asString();
+    }
+
+    protected interface Work {
+        void run() throws Exception;
+    }
+
+    /** Parts that do not depend on each other, a few at the same time. Every person needs an own browser. The first problem ends the test. */
+    protected static void together(List<Work> parts) throws Exception {
+        try (ExecutorService threads = Executors.newFixedThreadPool(4)) {
+            List<Future<?>> all = parts.stream().<Future<?>>map(part -> threads.submit(() -> {
+                part.run();
+                return null;
+            })).toList();
+            for (Future<?> one : all) {
+                one.get();
+            }
+        }
     }
 
     protected long version(String ticketNo) {

@@ -11,7 +11,9 @@ import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.EnumMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -96,6 +98,17 @@ public class DeadlineService {
         ticket.setPriority(priority);
         ticket.setDueAt(due);
         return row;
+    }
+
+    /** A new date for the same work. The old row stays as REPLACED, or as MISSED when it was late already (6.3). */
+    public void move(Ticket ticket, Instant dueAt, AppUser by, Instant now, String reason) {
+        end(ticket, now, DeadlineState.REPLACED);
+        start(ticket, ticket.getPriority() == null ? ticket.getReportedUrgency() : ticket.getPriority(), dueAt, by, now, reason);
+    }
+
+    /** For example "Sun, 3 Jan, 5:00 pm", in the time of the office. */
+    public String dateText(Instant time) {
+        return DateTimeFormatter.ofPattern("EEE, d MMM, h:mm a", Locale.ENGLISH).withZone(settings.zone()).format(time).replace("AM", "am").replace("PM", "pm");
     }
 
     /** The work is done: in time or not. Without an active deadline, nothing happens. */

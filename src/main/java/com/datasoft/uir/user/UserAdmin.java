@@ -286,6 +286,9 @@ public class UserAdmin {
             work.handOver(user, next, me);
             users.rootUsersOf(id).forEach(rootUser -> rootUser.setSupervisor(next));
         }
+        if (user.getRole() == Role.DEVELOPER) {
+            work.tellPms(user, me);
+        }
         users.withBackup(id).forEach(other -> other.setBackupUser(null));
         user.setStatus(UserStatus.DEACTIVATED);
         audit.record(me, idOf(user.getClient()), "USER_TURNED_OFF", "app_user", id,

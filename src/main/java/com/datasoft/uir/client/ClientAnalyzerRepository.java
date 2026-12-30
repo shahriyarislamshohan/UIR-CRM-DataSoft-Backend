@@ -14,6 +14,11 @@ public interface ClientAnalyzerRepository extends JpaRepository<ClientAnalyzer, 
             WHERE a.id.clientId = :clientId AND a.isPrimary = :main AND u.status <> 'DEACTIVATED' ORDER BY u.fullName""")
     List<AppUser> ofClient(long clientId, boolean main);
 
+    @Query("""
+            SELECT u FROM ClientAnalyzer a JOIN AppUser u ON u.id = a.id.analyzerId
+            WHERE a.id.clientId = :clientId AND u.status = 'ACTIVE' ORDER BY a.isPrimary DESC, u.fullName""")
+    List<AppUser> active(long clientId);
+
     @Modifying(flushAutomatically = true)
     @Query("DELETE FROM ClientAnalyzer a WHERE a.id.clientId = :clientId")
     void deleteOf(long clientId);

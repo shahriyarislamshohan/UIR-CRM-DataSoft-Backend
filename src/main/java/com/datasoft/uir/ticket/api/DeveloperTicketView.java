@@ -17,6 +17,6 @@ public record DeveloperTicketView(@NotNull String ticketNo, @NotNull String titl
         long version, @NotNull String description, @NotNull Priority reportedUrgency, Instant issueStartedAt, @NotNull Instant submittedAt,
         @NotNull String reporterName, List<FileView> files, List<Question> questions, HoldReason holdReason,
         String solutionNote, CloseReason closeReason, String linkedTicketNo, Rating rating, List<Note> notes,
-        String datasoftSummary, String pmName, WorkStatus myWorkStatus, HoldReason myPendingReason, String myPendingNote,
+        String datasoftSummary, String pmName, @NotNull WorkStatus myWorkStatus, HoldReason myPendingReason, String myPendingNote,
         String myDoneNote, boolean othersWorkOnIt, List<TicketAction> availableActions) implements TicketView {
 }

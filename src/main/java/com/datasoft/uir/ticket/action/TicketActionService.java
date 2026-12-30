@@ -37,15 +37,17 @@ public class TicketActionService {
     private final AppUserRepository users;
     private final DeadlineService deadlines;
     private final FileService files;
+    private final Handing handing;
     private final EntityManager em;
 
     public TicketActionService(ActionRunner runner, TicketInfoRequestRepository questions, AppUserRepository users, DeadlineService deadlines,
-            FileService files, EntityManager em) {
+            FileService files, Handing handing, EntityManager em) {
         this.runner = runner;
         this.questions = questions;
         this.users = users;
         this.deadlines = deadlines;
         this.files = files;
+        this.handing = handing;
         this.em = em;
     }
 
@@ -216,13 +218,7 @@ public class TicketActionService {
 
     public void solveInside(Ask ask, String solutionNote) {
         act(ask, TicketAction.SOLVE_INSIDE, step -> {
-            step.moveTo(TicketStatus.SOLVED);
-            step.ticket.setHoldReasonText(null);
-            step.ticket.setSolutionNote(solutionNote.strip());
-            step.ticket.setSolvedAt(step.now);
-            step.ticket.setReporterFeedback(null);
-            deadlines.finish(step.ticket, step.now);
-            deadlines.startClosing(step.ticket, step.now);
+            handing.solved(step, solutionNote);
             step.history(Visibility.CLIENT, Texts.all("Marked it as solved: " + solutionNote.strip()));
             step.needs(step.ticket.getReporter(), "Please check the fix: " + step.ticket.getTicketNo());
             step.inform(step.ticket.getSupervisor(), step.actorFirstName() + " solved " + step.ticket.getTicketNo());

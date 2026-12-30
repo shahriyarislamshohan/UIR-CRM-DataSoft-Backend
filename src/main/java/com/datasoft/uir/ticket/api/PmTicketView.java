@@ -21,7 +21,7 @@ public record PmTicketView(@NotNull String ticketNo, @NotNull String title, @Not
         String datasoftSummary, TicketRoute route, String analyzerName, String pmName, String generalAdminName, String teamName, boolean pmCheckPending,
         List<Assignee> assignees, List<TicketAction> availableActions) implements TicketView {
 
-    public record Assignee(long developerId, String fullName, WorkStatus workStatus, HoldReason pendingReason, String pendingNote, String doneNote,
+    public record Assignee(long developerId, @NotNull String fullName, @NotNull WorkStatus workStatus, HoldReason pendingReason, String pendingNote, String doneNote,
             Instant assignedAt) {
     }
 }

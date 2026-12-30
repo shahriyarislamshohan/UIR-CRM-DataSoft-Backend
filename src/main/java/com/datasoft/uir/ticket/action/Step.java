@@ -46,6 +46,15 @@ final class Step {
         waitsAgain();
     }
 
+    boolean statusChanged() {
+        return ticket.getStatus() != from;
+    }
+
+    /** The client reads a line only when the status changed. The rest is work inside Datasoft. */
+    Visibility changedForAll() {
+        return statusChanged() ? Visibility.BOTH : Visibility.DATASOFT;
+    }
+
     /** For the reminder about tickets that nobody checks. */
     void waitsAgain() {
         ticket.setWaitingSince(now);

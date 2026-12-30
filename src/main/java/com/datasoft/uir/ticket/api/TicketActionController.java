@@ -5,12 +5,15 @@ import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
 import com.datasoft.uir.auth.CurrentUser;
 import com.datasoft.uir.auth.Me;
 import com.datasoft.uir.ticket.action.ActionRunner.Ask;
+import com.datasoft.uir.ticket.action.CorrectionService;
+import com.datasoft.uir.ticket.action.CorrectionService.Holder;
+import com.datasoft.uir.ticket.action.GeneralService;
 import com.datasoft.uir.ticket.action.IntakeService;
 import com.datasoft.uir.ticket.action.PlanService;
 import com.datasoft.uir.ticket.action.TicketActionService;
+import com.datasoft.uir.ticket.action.WorkService;
 import com.datasoft.uir.ticket.domain.HoldReason;
 import com.datasoft.uir.ticket.domain.Priority;
-import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.ticket.domain.WorkStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -36,12 +39,19 @@ public class TicketActionController {
     private final TicketActionService actions;
     private final IntakeService intake;
     private final PlanService planning;
+    private final WorkService work;
+    private final GeneralService general;
+    private final CorrectionService corrections;
     private final TicketReads reads;
 
-    TicketActionController(TicketActionService actions, IntakeService intake, PlanService planning, TicketReads reads) {
+    TicketActionController(TicketActionService actions, IntakeService intake, PlanService planning, WorkService work, GeneralService general,
+            CorrectionService corrections, TicketReads reads) {
         this.actions = actions;
         this.intake = intake;
         this.planning = planning;
+        this.work = work;
+        this.general = general;
+        this.corrections = corrections;
         this.reads = reads;
     }
 
@@ -193,8 +203,9 @@ public class TicketActionController {
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/pm-send-back")
-    TicketView pmSendBack(@PathVariable String ticketNo, @Valid @RequestBody PmSendBackRequest request) {
-        throw notBuiltYet();
+    TicketView pmSendBack(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody PmSendBackRequest request) {
+        planning.sendBack(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.note());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/plan")
@@ -205,68 +216,82 @@ public class TicketActionController {
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/change-assignees")
-    TicketView changeAssignees(@PathVariable String ticketNo, @Valid @RequestBody ChangeAssigneesRequest request) {
-        throw notBuiltYet();
+    TicketView changeAssignees(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ChangeAssigneesRequest request) {
+        planning.changeAssignees(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.developerIds());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/change-deadline")
-    TicketView changeDeadline(@PathVariable String ticketNo, @Valid @RequestBody ChangeDeadlineRequest request) {
-        throw notBuiltYet();
+    TicketView changeDeadline(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ChangeDeadlineRequest request) {
+        planning.changeDeadline(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.dueAt(), request.reason());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/set-work-status")
-    TicketView setWorkStatus(@PathVariable String ticketNo, @Valid @RequestBody SetWorkStatusRequest request) {
-        throw notBuiltYet();
+    TicketView setWorkStatus(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody SetWorkStatusRequest request) {
+        work.setStatus(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.workStatus(), request.pendingReason(), request.note(),
+                request.developerId());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/ask-pm-for-help")
-    TicketView askPmForHelp(@PathVariable String ticketNo, @Valid @RequestBody AskPmForHelpRequest request) {
-        throw notBuiltYet();
+    TicketView askPmForHelp(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody AskPmForHelpRequest request) {
+        work.askForHelp(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.text());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/approve-fix")
-    TicketView approveFix(@PathVariable String ticketNo, @Valid @RequestBody ApproveFixRequest request) {
-        throw notBuiltYet();
+    TicketView approveFix(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ApproveFixRequest request) {
+        planning.approveFix(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.publicNote());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/reject-fix")
-    TicketView rejectFix(@PathVariable String ticketNo, @Valid @RequestBody RejectFixRequest request) {
-        throw notBuiltYet();
+    TicketView rejectFix(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody RejectFixRequest request) {
+        planning.rejectFix(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.note(), request.developerIds());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/start-general")
-    TicketView startGeneral(@PathVariable String ticketNo, @Valid @RequestBody StartGeneralRequest request) {
-        throw notBuiltYet();
+    TicketView startGeneral(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody StartGeneralRequest request) {
+        general.start(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()));
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/hold-general")
-    TicketView holdGeneral(@PathVariable String ticketNo, @Valid @RequestBody HoldGeneralRequest request) {
-        throw notBuiltYet();
+    TicketView holdGeneral(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody HoldGeneralRequest request) {
+        general.hold(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.reason());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/solve-general")
-    TicketView solveGeneral(@PathVariable String ticketNo, @Valid @RequestBody SolveGeneralRequest request) {
-        throw notBuiltYet();
+    TicketView solveGeneral(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody SolveGeneralRequest request) {
+        general.solve(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.publicNote());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/general-needs-coding")
-    TicketView generalNeedsCoding(@PathVariable String ticketNo, @Valid @RequestBody GeneralNeedsCodingRequest request) {
-        throw notBuiltYet();
+    TicketView generalNeedsCoding(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody GeneralNeedsCodingRequest request) {
+        general.needsCoding(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.note());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/reassign-analyzer")
-    TicketView reassignAnalyzer(@PathVariable String ticketNo, @Valid @RequestBody ReassignAnalyzerRequest request) {
-        throw notBuiltYet();
+    TicketView reassignAnalyzer(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ReassignAnalyzerRequest request) {
+        corrections.reassignAnalyzer(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.analyzerId());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/reassign-pm")
-    TicketView reassignPm(@PathVariable String ticketNo, @Valid @RequestBody ReassignPmRequest request) {
-        throw notBuiltYet();
+    TicketView reassignPm(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ReassignPmRequest request) {
+        corrections.reassignPm(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.pmId());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/admin-set-status")
-    TicketView adminSetStatus(@PathVariable String ticketNo, @Valid @RequestBody AdminSetStatusRequest request) {
-        throw notBuiltYet();
+    TicketView adminSetStatus(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody AdminSetStatusRequest request) {
+        corrections.moveTo(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.holder());
+        return reads.afterAction(me, ticketNo);
     }
 
     record StartReviewRequest(@NotNull Long expectedVersion, @Size(max = 1000) String adminReason) {
@@ -378,8 +403,9 @@ public class TicketActionController {
             @Size(max = 1000) String adminReason) {
     }
 
+    /** developerId is only for the Overall Administrator, when more than one developer works on the ticket. */
     record SetWorkStatusRequest(@NotNull Long expectedVersion, @NotNull WorkStatus workStatus, HoldReason pendingReason,
-            @Size(max = 1000) String note, @Size(max = 1000) String adminReason) {
+            @Size(max = 1000) String note, Long developerId, @Size(max = 1000) String adminReason) {
     }
 
     record AskPmForHelpRequest(@NotNull Long expectedVersion, @NotBlank @Size(max = 5000) String text,
@@ -414,6 +440,7 @@ public class TicketActionController {
     record ReassignPmRequest(@NotNull Long expectedVersion, @NotNull Long pmId, @Size(max = 1000) String adminReason) {
     }
 
-    record AdminSetStatusRequest(@NotNull Long expectedVersion, @NotNull TicketStatus status, @NotBlank @Size(max = 1000) String adminReason) {
+    /** The status follows from the person who gets the ticket. */
+    record AdminSetStatusRequest(@NotNull Long expectedVersion, @NotNull Holder holder, @NotBlank @Size(max = 1000) String adminReason) {
     }
 }

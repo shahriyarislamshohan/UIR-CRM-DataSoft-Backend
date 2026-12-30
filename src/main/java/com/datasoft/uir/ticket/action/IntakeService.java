@@ -29,7 +29,6 @@ import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.ticket.domain.Visibility;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.AppUserRepository;
-import com.datasoft.uir.user.Backups;
 import com.datasoft.uir.user.Role;
 import com.datasoft.uir.user.UserStatus;
 import jakarta.persistence.EntityManager;
@@ -50,13 +49,12 @@ public class IntakeService {
     private final TicketDisputeRepository disputes;
     private final TicketReturnRepository returns;
     private final AppUserRepository users;
-    private final Backups backups;
     private final DeadlineService deadlines;
     private final FileService files;
     private final EntityManager em;
 
     public IntakeService(ActionRunner runner, Handing handing, Coverage coverage, ClientProductRepository products, TicketInfoRequestRepository questions,
-            TicketDisputeRepository disputes, TicketReturnRepository returns, AppUserRepository users, Backups backups, DeadlineService deadlines, FileService files, EntityManager em) {
+            TicketDisputeRepository disputes, TicketReturnRepository returns, AppUserRepository users, DeadlineService deadlines, FileService files, EntityManager em) {
         this.runner = runner;
         this.handing = handing;
         this.coverage = coverage;
@@ -65,7 +63,6 @@ public class IntakeService {
         this.disputes = disputes;
         this.returns = returns;
         this.users = users;
-        this.backups = backups;
         this.deadlines = deadlines;
         this.files = files;
         this.em = em;
@@ -100,22 +97,12 @@ public class IntakeService {
             if (problem != null) {
                 throw problem;
             }
-            AppUser main = coverage.mainAnalyzer(ticket.getClient().getId()).orElseThrow();
-            long analyzerId = users.backupOnLeave(main.getId(), backups.today()).orElse(main).getId();
-            AppUser analyzer = users.hold(analyzerId).orElseThrow(() -> broken("The Analyzer was turned off a moment ago. Please try again."));
             questions.open(ticket.getId(), InfoRequestKind.REPORTER).ifPresent(row -> row.setAnsweredAt(step.now));
             ticket.setClientProduct(products.findById(clientProductId).orElseThrow());
-            ticket.setRoute(TicketRoute.DATASOFT_DEV);
-            step.moveTo(TicketStatus.WITH_DATASOFT);
-            ticket.setSentToDatasoftAt(step.now);
-            ticket.setAnalyzer(analyzer);
+            handing.arrive(step);
             ticket.setDatasoftSummary(summary == null || summary.isBlank() ? null : summary.strip());
-            Handing.clearDatasoftPeople(ticket);
-            // Work from inside the office is private, also when the ticket comes to Datasoft later (4.4).
-            deadlines.cancel(ticket, step.now);
-            ticket.setSolutionNote(null);
             step.history(Visibility.BOTH, Texts.all("Sent it to Datasoft"));
-            step.needs(analyzer, "New ticket from " + ticket.getClient().getName() + ": " + ticket.getTicketNo(), ticket.getReportedUrgency() == Priority.CRITICAL);
+            step.needs(ticket.getAnalyzer(), "New ticket from " + ticket.getClient().getName() + ": " + ticket.getTicketNo(), ticket.getReportedUrgency() == Priority.CRITICAL);
             step.inform(ticket.getReporter(), "With Datasoft: " + ticket.getTicketNo());
         });
     }
@@ -143,15 +130,9 @@ public class IntakeService {
             Ticket ticket = step.ticket;
             AppUser admin = users.hold(datasoftAdminId).filter(user -> user.getRole() == Role.DATASOFT_ADMIN && user.getStatus() == UserStatus.ACTIVE)
                     .orElseThrow(() -> broken("Please choose an active Datasoft Administrator."));
-            ticket.setGeneralAdmin(admin);
-            ticket.setRoute(TicketRoute.DATASOFT_GENERAL);
-            step.moveTo(TicketStatus.PLANNED);
-            // Nobody picks a date here, so LOW gets the time of NORMAL (5.3).
-            Priority priority = ticket.getReportedUrgency() == Priority.LOW ? Priority.NORMAL : ticket.getReportedUrgency();
-            deadlines.start(ticket, priority, null, step.actor, step.now, null);
+            handing.startGeneral(step, admin, "New general request: " + ticket.getTicketNo());
             step.note(Visibility.DATASOFT, note);
             step.history(Visibility.BOTH, new Texts("Accepted the request", null, "Sent it to " + admin.getFullName() + ". No coding is needed", null));
-            step.needs(admin, "New general request: " + ticket.getTicketNo(), priority == Priority.CRITICAL);
             step.inform(ticket.getSupervisor(), "Datasoft accepted " + ticket.getTicketNo());
         });
     }
