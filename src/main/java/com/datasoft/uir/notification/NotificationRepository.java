@@ -29,8 +29,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     void markRead(long id, long userId, Instant now);
 
     @Modifying
-    @Query("UPDATE Notification n SET n.readAt = :now, n.nextActionAt = NULL WHERE n.user.id = :userId AND n.readAt IS NULL")
-    void markAllRead(long userId, Instant now);
+    @Query("UPDATE Notification n SET n.readAt = :now, n.nextActionAt = NULL WHERE n.user.id = :userId AND n.readAt IS NULL AND n.updatedAt <= :until")
+    void markAllRead(long userId, Instant until, Instant now);
 
     @Modifying
     @Query("""

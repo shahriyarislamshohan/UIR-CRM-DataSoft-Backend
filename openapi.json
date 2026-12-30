@@ -6255,6 +6255,14 @@
         "operationId" : "markAllRead",
         "parameters" : [ {
           "in" : "query",
+          "name" : "until",
+          "required" : false,
+          "schema" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
           "name" : "ticketNo",
           "required" : false,
           "schema" : {

@@ -297,6 +297,59 @@ class NotificationTest extends TicketFlow {
         assertThat(emails(supervisor)).hasSize(1);
     }
 
+    /** With "the work goes on", a ticket can be solved while both administrators still have to decide. */
+    @Test
+    void aDecisionAfterTheEndIsStillUrgent() throws Exception {
+        String ticketNo = submit(root, "Printer");
+        jdbc.sql("UPDATE ticket SET status = 'SOLVED', solved_at = '2026-12-30 03:59:00' WHERE ticket_no = ?").param(ticketNo).update();
+        save(data -> {
+            notifier.tell(em.find(AppUser.class, clientAdmin.getId()), null, NotificationType.CRITICAL_TICKET, NotificationLevel.CRITICAL, find(ticketNo), "A final decision is needed", null);
+            return null;
+        });
+        clock.forward(Duration.ofMinutes(10));
+        job.run();
+        assertThat(emails(clientAdmin)).hasSize(2);
+    }
+
+    @Test
+    void whoLostTheTicketIsNotDisturbedAgain() throws Exception {
+        AppUser backup = backup();
+        String ticketNo = critical();
+        jdbc.sql("UPDATE ticket SET supervisor_id = ? WHERE ticket_no = ?").params(person(Role.CLIENT_SUPERVISOR, client).getId(), ticketNo).update();
+        clock.forward(Duration.ofMinutes(10));
+        job.run();
+        clock.forward(Duration.ofMinutes(10));
+        job.run();
+        assertThat(emails(supervisor)).hasSize(1);
+        assertThat(emails(backup)).isEmpty();
+    }
+
+    /** The message came before midnight, and the leave starts after it. */
+    @Test
+    void theBackupIsToldWhenTheLeaveStartsLater() throws Exception {
+        AppUser backup = backup();
+        jdbc.sql("INSERT INTO user_leave (user_id, start_date, end_date) VALUES (?, '2026-12-31', '2026-12-31')").param(supervisor.getId()).update();
+        clock.set(java.time.Instant.parse("2026-12-30T17:50:00Z"));
+        root = logIn(reporter);
+        String ticketNo = critical();
+        clock.forward(Duration.ofMinutes(11));
+        job.run();
+        clock.forward(Duration.ofMinutes(10));
+        job.run();
+        assertThat(emails(backup)).containsExactly("An urgent message was not opened: " + ticketNo);
+    }
+
+    /** What came after the page was loaded was not seen. */
+    @Test
+    void markAllReadsOnlyWhatWasOnThePage() throws Exception {
+        submit(root, "One");
+        String until = boss.read(boss.get("/notifications")).path("notifications").path(0).path("updatedAt").asString();
+        clock.forward(Duration.ofMinutes(1));
+        critical();
+        boss.post("/notifications/read-all?until=" + until, null).andExpect(status().isNoContent());
+        assertThat(unread(boss)).isEqualTo(1);
+    }
+
     @Test
     void duringLeaveTheBackupIsToldOnlyOnce() throws Exception {
         AppUser backup = backup();

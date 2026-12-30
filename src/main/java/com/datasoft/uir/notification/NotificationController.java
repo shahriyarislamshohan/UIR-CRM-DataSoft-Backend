@@ -47,11 +47,11 @@ public class NotificationController {
         inbox.read(me, id);
     }
 
-    /** ticketNo: only the lines of this ticket, because it is open now. */
+    /** until: the newest line on the page. What came later was not seen. ticketNo: only the lines of this ticket, because it is open now. */
     @PostMapping("/notifications/read-all")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void markAllRead(@Me CurrentUser me, @RequestParam(required = false) String ticketNo) {
-        inbox.readAll(me, ticketNo);
+    void markAllRead(@Me CurrentUser me, @RequestParam(required = false) Instant until, @RequestParam(required = false) String ticketNo) {
+        inbox.readAll(me, until, ticketNo);
     }
 
     @GetMapping("/notification-preferences")

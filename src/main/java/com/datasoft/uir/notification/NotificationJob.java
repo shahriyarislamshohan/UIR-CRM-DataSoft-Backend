@@ -3,12 +3,14 @@ package com.datasoft.uir.notification;
 import com.datasoft.uir.common.job.RowByRow;
 import com.datasoft.uir.common.settings.Setting;
 import com.datasoft.uir.common.settings.SettingsService;
+import com.datasoft.uir.ticket.access.TicketAccess;
+import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.user.AppUserRepository;
-import com.datasoft.uir.user.Backups;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -20,17 +22,17 @@ public class NotificationJob {
     private final NotificationRepository notifications;
     private final Notifier notifier;
     private final AppUserRepository users;
-    private final Backups backups;
+    private final TicketAccess access;
     private final SettingsService settings;
     private final Clock clock;
 
-    public NotificationJob(RowByRow rows, NotificationRepository notifications, Notifier notifier, AppUserRepository users, Backups backups,
+    public NotificationJob(RowByRow rows, NotificationRepository notifications, Notifier notifier, AppUserRepository users, TicketAccess access,
             SettingsService settings, Clock clock) {
         this.rows = rows;
         this.notifications = notifications;
         this.notifier = notifier;
         this.users = users;
-        this.backups = backups;
+        this.access = access;
         this.settings = settings;
         this.clock = clock;
     }
@@ -41,10 +43,19 @@ public class NotificationJob {
                 id -> notifications.lockUnopened(id, clock.instant()).ifPresent(this::check));
     }
 
+    /** The work is done, so an older alarm is not needed. A dispute can still need a decision after that. */
+    private static boolean isOver(Ticket ticket, Instant told) {
+        if (ticket.getStatus() != TicketStatus.SOLVED && ticket.getStatus() != TicketStatus.CLOSED) {
+            return false;
+        }
+        Instant done = ticket.getSolvedAt() == null ? ticket.getClosedAt() : ticket.getSolvedAt();
+        return done == null || !told.isAfter(done);
+    }
+
     private void check(Notification row) {
         Instant now = clock.instant();
-        boolean over = row.getTicket() != null && (row.getTicket().getStatus() == TicketStatus.SOLVED || row.getTicket().getStatus() == TicketStatus.CLOSED);
-        if (over) {
+        Ticket ticket = row.getTicket();
+        if (ticket != null && (isOver(ticket, row.getCreatedAt()) || !access.canSee(row.getUser(), ticket))) {
             row.setNextActionAt(null);
         } else if (row.getResentAt() == null) {
             row.setResentAt(now);
@@ -54,8 +65,9 @@ public class NotificationJob {
         } else {
             row.setEscalatedAt(now);
             row.setNextActionAt(null);
-            // During leave days, the backup got the same message at the same time already.
-            if (users.backupOnLeave(row.getUser().getId(), backups.today()).isEmpty()) {
+            // During leave days, the backup got the same message at the same time already. The day of the message counts, not today.
+            LocalDate day = LocalDate.ofInstant(row.getCreatedAt(), settings.zone());
+            if (users.backupOnLeave(row.getUser().getId(), day).isEmpty()) {
                 notifier.tellBackup(row);
             }
         }

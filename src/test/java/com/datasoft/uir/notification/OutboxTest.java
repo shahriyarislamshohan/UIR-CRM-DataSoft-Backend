@@ -44,6 +44,17 @@ class OutboxTest extends FlowTest {
     }
 
     @Test
+    void oneBadAddressDoesNotStopTheOthers() {
+        String bad = waiting();
+        String good = waiting();
+        mail.setBroken(bad);
+        outbox.run();
+        assertThat(state(bad)).isEqualTo("PENDING 1");
+        assertThat(state(good)).isEqualTo("SENT 0");
+        assertThat(mail.to(good)).hasSize(1);
+    }
+
+    @Test
     void aFailedMessageIsTriedAgainAfter1And5And15And60Minutes() {
         String address = waiting();
         mail.setBroken(true);

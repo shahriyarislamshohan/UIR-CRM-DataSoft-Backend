@@ -5,9 +5,11 @@ import com.datasoft.uir.common.error.ApiException;
 import com.datasoft.uir.common.error.ErrorCode;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketRepository;
+import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.Backups;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -67,6 +69,12 @@ public class TicketAccess {
         Query query = em.createQuery("SELECT COUNT(t) FROM Ticket t WHERE t.id = :id AND " + where(reader), Long.class).setParameter("id", ticket.getId());
         setValues(query, reader);
         return (long) query.getSingleResult() == 1;
+    }
+
+    /** For the jobs, where nobody is logged in. */
+    public boolean canSee(AppUser user, Ticket ticket) {
+        CurrentUser as = new CurrentUser(user.getId(), user.getRole(), user.getClient() == null ? null : user.getClient().getId(), List.of(), "");
+        return canSee(reader(as), ticket);
     }
 
     /** 404 and never 403, so nobody learns that the ticket exists. */

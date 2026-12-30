@@ -7,6 +7,7 @@ import com.datasoft.uir.notification.NotificationController.NotificationPage;
 import com.datasoft.uir.notification.NotificationController.NotificationView;
 import com.datasoft.uir.notification.NotificationController.UnreadCount;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,9 +52,9 @@ public class Inbox {
     }
 
     /** With a ticket number: only the lines of this ticket, because the person has it open. Chat messages stay new until the chat is open. */
-    public void readAll(CurrentUser me, String ticketNo) {
+    public void readAll(CurrentUser me, Instant until, String ticketNo) {
         if (ticketNo == null) {
-            rows.markAllRead(me.id(), clock.instant());
+            rows.markAllRead(me.id(), until == null ? clock.instant() : until, clock.instant());
         } else {
             rows.markTicketRead(me.id(), ticketNo, clock.instant());
         }

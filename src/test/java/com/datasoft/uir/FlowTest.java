@@ -65,6 +65,7 @@ public abstract class FlowTest extends IntegrationTest {
     void startAgain() {
         clock.reset();
         mail.setBroken(false);
+        mail.setBroken(null);
     }
 
     protected <T> T save(Function<TestData, T> work) {

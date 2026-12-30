@@ -12,6 +12,7 @@ public class TestMail implements EmailSender {
 
     private final List<Mail> all = new CopyOnWriteArrayList<>();
     private volatile boolean broken;
+    private volatile String brokenAddress;
     private volatile Runnable before;
 
     @Override
@@ -21,7 +22,7 @@ public class TestMail implements EmailSender {
         if (first != null) {
             first.run();
         }
-        if (broken) {
+        if (broken || to.equals(brokenAddress)) {
             throw new IllegalStateException("The mail server does not answer: " + html);
         }
         all.add(new Mail(to, subject, html));
@@ -34,6 +35,11 @@ public class TestMail implements EmailSender {
     /** Runs once, in the middle of sending the next email. */
     public void beforeNext(Runnable work) {
         before = work;
+    }
+
+    /** Only this address does not work. */
+    public void setBroken(String address) {
+        this.brokenAddress = address;
     }
 
     public void setBroken(boolean broken) {
