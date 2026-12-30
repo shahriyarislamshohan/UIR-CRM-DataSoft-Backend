@@ -47,8 +47,10 @@ public class SettingsAdmin {
         });
         if (settings.number(Setting.CLOSE_REMIND_WORKING_DAYS) > settings.number(Setting.CLOSE_AUTO_WORKING_DAYS)) {
             // The reminder follows, because the page has no box for it.
-            rows.findById(Setting.CLOSE_REMIND_WORKING_DAYS.key()).orElseThrow()
-                    .setSettingValue(String.valueOf(settings.number(Setting.CLOSE_AUTO_WORKING_DAYS)));
+            AppSetting reminder = rows.findById(Setting.CLOSE_REMIND_WORKING_DAYS.key()).orElseThrow();
+            before.putIfAbsent(reminder.getSettingKey(), reminder.getSettingValue());
+            reminder.setSettingValue(String.valueOf(settings.number(Setting.CLOSE_AUTO_WORKING_DAYS)));
+            after.put(reminder.getSettingKey(), reminder.getSettingValue());
         }
         audit.recordChange(me, null, "SETTINGS_CHANGED", "app_setting", "settings", before, after);
     }

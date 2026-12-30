@@ -22,7 +22,6 @@ import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.AppUserRepository;
 import com.datasoft.uir.user.Role;
 import com.datasoft.uir.user.UserAdmin;
-import com.datasoft.uir.user.UserController.NewUserRequest;
 import com.datasoft.uir.user.UserStatus;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -177,11 +176,11 @@ public class ClientAdmin {
     }
 
     public void addFirstAdmin(CurrentUser me, long id, FirstAdminRequest request) {
-        clients.lockById(id).orElseThrow(ClientAdmin::notFound);
+        Client client = clients.lockById(id).orElseThrow(ClientAdmin::notFound);
         if (users.existsByClientIdAndRoleAndStatusNot(id, Role.CLIENT_ADMIN, UserStatus.DEACTIVATED)) {
             throw broken("This client has a Client Administrator already.");
         }
-        userAdmin.invite(me, new NewUserRequest(request.fullName(), request.email(), request.phone(), null, Role.CLIENT_ADMIN, id, null, null, null));
+        userAdmin.inviteFirstAdmin(me, client, request.fullName(), request.email(), request.phone());
     }
 
     private Client find(long id) {

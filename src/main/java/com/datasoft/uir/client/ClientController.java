@@ -14,6 +14,7 @@ import java.util.List;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -80,7 +81,8 @@ public class ClientController {
     @GetMapping("/clients/{id}/logo")
     ResponseEntity<Resource> logo(@PathVariable long id) {
         Logo logo = admin.logo(id);
-        return ResponseEntity.ok().contentType(MediaType.parseMediaType(logo.contentType())).body(new ByteArrayResource(logo.bytes()));
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(logo.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment").body(new ByteArrayResource(logo.bytes()));
     }
 
     @GetMapping("/products")

@@ -11,6 +11,8 @@ import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -114,6 +116,27 @@ class UserImportTest extends FlowTest {
                 : new String[] {"A", "many" + i + tag + "@example.com", "", "Internal Solver"}).toArray(String[][]::new);
         upload(excel(rows), "?dryRun=true").andExpect(status().is(422)).andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("500")));
         assertThat(people()).isEqualTo(1);
+    }
+
+    /** A small file that gets very large when it is unpacked. */
+    @Test
+    void aFileWithTooMuchInItIsRefused() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (int part = 0; part < 4; part++) {
+                zip.putNextEntry(new ZipEntry("xl/worksheets/sheet" + part + ".xml"));
+                zip.write(new byte[2_000_000]);
+            }
+        }
+        assertThat(out.size()).isLessThan(100_000);
+        upload(out.toByteArray(), "").andExpect(status().is(422)).andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("too much")));
+    }
+
+    @Test
+    void theSameEmailWithAnAccentIsFoundBeforeTheSave() throws Exception {
+        upload(excel(HEAD, new String[] {"A", "jose" + tag + "@example.com", "", "Internal Solver"},
+                new String[] {"B", "josé" + tag + "@example.com", "", "Internal Solver"}), "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.invited").value(1)).andExpect(jsonPath("$.rows[1].problem").value("Email is in the file twice"));
     }
 
     @Test

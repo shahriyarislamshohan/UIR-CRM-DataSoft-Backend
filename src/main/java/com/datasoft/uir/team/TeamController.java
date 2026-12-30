@@ -64,15 +64,18 @@ public class TeamController {
 
     /** analyzer is the main Analyzer of the client. pm is null without a PM, or when the PM is turned off. */
     record TeamView(long id, @NotNull String name, long clientId, @NotNull String clientName, TeamPerson analyzer, TeamPerson pm, List<TeamPerson> developers,
-            List<TeamProductView> products, boolean active) {
+            List<TeamProductView> products, boolean active, long version) {
     }
 
     record TeamProductView(long clientProductId, @NotNull String name) {
     }
 
-    /** With analyzerId, this person becomes the main Analyzer of the client. */
-    record TeamRequest(@NotNull Long clientId, @NotBlank @Size(max = 120) String name, Long analyzerId, Long pmId, @NotNull List<@NotNull Long> developerIds,
-            @NotNull List<@NotNull Long> clientProductIds, @NotNull Boolean active) {
+    /**
+     * With analyzerId, this person becomes the main Analyzer of the client. For a change, expectedVersion is needed. Without
+     * developerIds or clientProductIds, they stay as they are.
+     */
+    record TeamRequest(Long expectedVersion, @NotNull Long clientId, @NotBlank @Size(max = 120) String name, Long analyzerId, Long pmId, List<@NotNull Long> developerIds,
+            List<@NotNull Long> clientProductIds, @NotNull Boolean active) {
     }
 
     /** Only for the PM of the team and the Overall Administrator. */

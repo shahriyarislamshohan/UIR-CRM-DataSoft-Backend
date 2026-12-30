@@ -107,13 +107,15 @@ public class UserController {
     }
 
     @PutMapping("/users/{id}/backup")
-    UserView setBackup(@Me CurrentUser me, @PathVariable long id, @Valid @RequestBody BackupRequest request) {
-        return admin.setBackup(me, id, request.backupUserId());
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void setBackup(@Me CurrentUser me, @PathVariable long id, @Valid @RequestBody BackupRequest request) {
+        admin.setBackup(me, id, request.backupUserId());
     }
 
     @PutMapping("/users/{id}/leave")
-    UserView setLeave(@Me CurrentUser me, @PathVariable long id, @Valid @RequestBody LeaveRequest request) {
-        return admin.setLeave(me, id, request.periods());
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void setLeave(@Me CurrentUser me, @PathVariable long id, @Valid @RequestBody LeaveRequest request) {
+        admin.setLeave(me, id, request.periods());
     }
 
     /**
@@ -122,7 +124,7 @@ public class UserController {
      */
     record UserView(long id, @NotNull String fullName, @NotNull String email, String phone, String department, @NotNull Role role, @NotNull String roleLabel,
             @NotNull UserStatus status, Long clientId, String clientName, Long supervisorId, String supervisorName, Long backupUserId, String backupName,
-            List<LeavePeriod> leave, List<String> worksFor, boolean mayTurnOff, Instant lastLoginAt, long version) {
+            List<LeavePeriod> leave, List<String> worksFor, int teamsLed, boolean mayTurnOff, Instant lastLoginAt, long version) {
     }
 
     /** clientId is only for the Overall Administrator. For a client user, UIR takes the own company. */

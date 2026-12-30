@@ -164,6 +164,79 @@ class UsersTest extends FlowTest {
         assertThat(detail.has("phone")).isFalse();
     }
 
+    /** The leave is in another table, but an old form must still be refused. */
+    @Test
+    void newLeaveDaysAreInTheHistoryAndNotLostByAnOldForm() throws Exception {
+        AppUser user = person(Role.PROJECT_MANAGER, null);
+        Browser admin = logIn(person(Role.DATASOFT_ADMIN, null));
+        String path = "/users/" + user.getId();
+        String withLeave = change(0, "New Name", Role.PROJECT_MANAGER, null, null).replaceFirst("}$",
+                ",\"leave\":[{\"startDate\":\"2027-01-10\",\"endDate\":\"2027-01-15\"}]}");
+        long old = version(user);
+        logIn(user).write(HttpMethod.PUT, path + "/leave", "{\"periods\":[{\"startDate\":\"2027-01-20\",\"endDate\":\"2027-01-21\"}]}").andExpect(status().isNoContent());
+        assertThat(version(user)).isGreaterThan(old);
+        admin.write(HttpMethod.PUT, path, withLeave).andExpect(status().isConflict());
+
+        admin.write(HttpMethod.PUT, path, withLeave.replace(":0,", ":" + version(user) + ",")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.leave[0].endDate").value("2027-01-15")).andExpect(jsonPath("$.version").value((int) version(user)));
+        // Without leave in the request, it stays.
+        admin.write(HttpMethod.PUT, path, change(version(user), "Other Name", Role.PROJECT_MANAGER, null, null)).andExpect(jsonPath("$.leave.length()").value(1));
+        assertThat(jdbc.sql("SELECT detail FROM audit_log WHERE action = 'USER_CHANGED' AND entity_id = ? ORDER BY id").param(user.getId().toString())
+                .query(String.class).list()).anySatisfy(detail -> assertThat(detail).contains("2027-01-20 to 2027-01-21", "2027-01-10 to 2027-01-15"));
+    }
+
+    @Test
+    void aRoleChangesOnlyWithoutOpenWork() throws Exception {
+        Ticket ticket = save(data -> data.ticket());
+        AppUser pm = person(Role.PROJECT_MANAGER, null);
+        jdbc.sql("UPDATE ticket SET pm_id = ? WHERE id = ?").params(pm.getId(), ticket.getId()).update();
+        AppUser leader = person(Role.PROJECT_MANAGER, null);
+        jdbc.sql("INSERT INTO project_team (client_id, name, pm_id) VALUES (?, 'T', ?)").params(ticket.getClient().getId(), leader.getId()).update();
+        AppUser free = person(Role.PROJECT_MANAGER, null);
+        Browser admin = logIn(person(Role.DATASOFT_ADMIN, null));
+        for (AppUser busy : List.of(pm, leader)) {
+            admin.write(HttpMethod.PUT, "/users/" + busy.getId(), change(version(busy), "X", Role.DEVELOPER, null, null)).andExpect(status().is(422));
+        }
+        admin.write(HttpMethod.PUT, "/users/" + free.getId(), change(version(free), "X", Role.OVERALL_ADMIN, null, null)).andExpect(status().isForbidden());
+        admin.write(HttpMethod.PUT, "/users/" + free.getId(), change(version(free), "X", Role.CLIENT_ADMIN, null, null)).andExpect(status().isForbidden());
+        admin.write(HttpMethod.PUT, "/users/" + free.getId(), change(version(free), "X", Role.DEVELOPER, null, null)).andExpect(status().isOk());
+
+        Browser overall = logIn(person(Role.OVERALL_ADMIN, null));
+        overall.write(HttpMethod.PUT, "/users/" + free.getId(), change(version(free), "X", Role.CLIENT_ADMIN, null, null)).andExpect(status().is(422));
+        // A company together with a Datasoft role is a mistake, not a new Datasoft person.
+        overall.post("/users", newUser(email(), Role.ISSUE_ANALYZER, ticket.getClient().getId(), null)).andExpect(status().is(422));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"INTERNAL_SOLVER", "ISSUE_ANALYZER", "PROJECT_MANAGER", "DATASOFT_ADMIN"})
+    void openTicketsOfEveryRoleAreHandedOver(Role role) throws Exception {
+        Ticket ticket = save(data -> data.ticket());
+        Client client = role.side() == Side.CLIENT ? ticket.getClient() : null;
+        AppUser old = person(role, client);
+        AppUser next = person(role, client);
+        String column = switch (role) {
+            case INTERNAL_SOLVER -> "internal_solver_id";
+            case ISSUE_ANALYZER -> "analyzer_id";
+            case PROJECT_MANAGER -> "pm_id";
+            default -> "general_admin_id";
+        };
+        jdbc.sql("UPDATE ticket SET " + column + " = ? WHERE id = ?").params(old.getId(), ticket.getId()).update();
+        logIn(person(Role.OVERALL_ADMIN, null)).post("/users/" + old.getId() + "/deactivate", "{\"takeOverUserId\":" + next.getId() + "}").andExpect(status().isNoContent());
+        assertThat(jdbc.sql("SELECT " + column + " FROM ticket WHERE id = ?").param(ticket.getId()).query(Long.class).single()).isEqualTo(next.getId());
+        assertThat(jdbc.sql("SELECT visibility FROM ticket_event WHERE ticket_id = ?").param(ticket.getId()).query(String.class).list())
+                .containsExactly(role.side() == Side.CLIENT ? "CLIENT" : "DATASOFT");
+    }
+
+    @Test
+    void aRootUserIsTurnedOnOnlyWithARealSupervisor() throws Exception {
+        Client client = client();
+        AppUser boss = person(Role.CLIENT_SUPERVISOR, client);
+        AppUser user = person(Role.ROOT_USER, client);
+        jdbc.sql("UPDATE app_user SET supervisor_id = ?, status = 'DEACTIVATED' WHERE id = ?").params(boss.getId(), user.getId()).update();
+        jdbc.sql("UPDATE app_user SET role = 'INTERNAL_SOLVER' WHERE id = ?").param(boss.getId()).update();
+        logIn(person(Role.CLIENT_ADMIN, client)).post("/users/" + user.getId() + "/activate", null).andExpect(status().is(422));
+    }
+
     @Test
     void nobodyChangesTheirOwnRoleOrTurnsThemselvesOff() throws Exception {
         AppUser me = person(Role.CLIENT_ADMIN, client());
@@ -304,10 +377,11 @@ class UsersTest extends FlowTest {
         LocalDate first = backups.today().plusDays(2);
         Browser browser = logIn(away);
         // Everyone may do this for themselves.
-        browser.write(HttpMethod.PUT, "/users/" + away.getId() + "/backup", "{\"backupUserId\":" + backup.getId() + "}").andExpect(status().isOk());
+        browser.write(HttpMethod.PUT, "/users/" + away.getId() + "/backup", "{\"backupUserId\":" + backup.getId() + "}").andExpect(status().isNoContent())
+                // The name could be a developer.
+                .andExpect(content().string(""));
         browser.write(HttpMethod.PUT, "/users/" + away.getId() + "/leave",
-                "{\"periods\":[{\"startDate\":\"%s\",\"endDate\":\"%s\"}]}".formatted(first, first.plusDays(1))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.leave[0].startDate").value(first.toString()));
+                "{\"periods\":[{\"startDate\":\"%s\",\"endDate\":\"%s\"}]}".formatted(first, first.plusDays(1))).andExpect(status().isNoContent());
         browser.write(HttpMethod.PUT, "/users/" + backup.getId() + "/leave", "{\"periods\":[]}").andExpect(status().isForbidden());
 
         // The test clock starts at 10:00 in Dhaka. The day changes at midnight there, not in UTC.

@@ -54,7 +54,12 @@ public class DeadlineRules {
                 .sorted(Comparator.comparing(Policy::priority)).toList();
     }
 
-    public List<Policy> changePolicies(CurrentUser me, List<Policy> changes) {
+    /** Both or nothing, because the page saves them with one button. week can be null. */
+    public List<Policy> changePolicies(CurrentUser me, List<Policy> changes, List<Day> week) {
+        if (week != null) {
+            changeWeek(me, week);
+        }
+        hours.lockAll();
         Map<String, Object> before = policyTexts();
         for (Policy change : changes) {
             if (change.priority() == Priority.LOW) {
@@ -117,6 +122,7 @@ public class DeadlineRules {
         if (week.stream().noneMatch(Day::working)) {
             throw broken("At least one day must be open. Otherwise no deadline would ever come.");
         }
+        hours.lockAll();
         Map<String, Object> before = dayTexts();
         for (Day day : week) {
             // Shorter than an hour is always a mistake, and it would make every deadline very short.

@@ -35,6 +35,17 @@ public class Workplaces {
         return names;
     }
 
+    Map<Long, Integer> teamsLedBy(Collection<Long> userIds) {
+        Map<Long, Integer> numbers = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            jdbc.sql("SELECT pm_id, COUNT(*) FROM project_team WHERE active AND pm_id IN (:ids) GROUP BY pm_id").param("ids", userIds)
+                    .query(row -> {
+                        numbers.put(row.getLong(1), row.getInt(2));
+                    });
+        }
+        return numbers;
+    }
+
     boolean isLinked(long userId) {
         return jdbc.sql("SELECT COUNT(*) FROM (" + LINKS + ") l WHERE l.user_id = ?").param(userId).query(Integer.class).single() > 0;
     }

@@ -21,6 +21,8 @@ import com.datasoft.uir.user.AppUserRepository;
 import com.datasoft.uir.user.Role;
 import com.datasoft.uir.user.UserStatus;
 import com.datasoft.uir.user.Workplaces;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,9 +47,11 @@ public class TeamAdmin {
     private final Workplaces workplaces;
     private final AuditLogService audit;
     private final JdbcClient jdbc;
+    private final EntityManager em;
 
     public TeamAdmin(ProjectTeamRepository teams, ClientRepository clients, ClientProductRepository products, ClientAnalyzerRepository analyzers,
-            ClientAdmin clientAdmin, AppUserRepository users, Workplaces workplaces, AuditLogService audit, JdbcClient jdbc) {
+            ClientAdmin clientAdmin, AppUserRepository users, Workplaces workplaces, AuditLogService audit, JdbcClient jdbc,
+            EntityManager em) {
         this.teams = teams;
         this.clients = clients;
         this.products = products;
@@ -57,6 +61,7 @@ public class TeamAdmin {
         this.workplaces = workplaces;
         this.audit = audit;
         this.jdbc = jdbc;
+        this.em = em;
     }
 
     @Transactional(readOnly = true)
@@ -83,8 +88,13 @@ public class TeamAdmin {
         if (!team.getClient().getId().equals(client.getId())) {
             throw broken("A team stays with its client. Please make a new team for another client.");
         }
+        if (request.expectedVersion() == null || request.expectedVersion() != team.getVersion()) {
+            throw new ApiException(ErrorCode.STALE_DATA, "Someone changed this team first. Please load the page again.");
+        }
         Map<String, Object> before = summary(team);
         fill(me, team, request);
+        // Developers and products are in other tables, so the version must go up here.
+        em.lock(team, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
         audit.recordChange(me, client.getId(), "TEAM_CHANGED", "project_team", id, before, summary(team));
         return view(team);
     }
@@ -101,15 +111,30 @@ public class TeamAdmin {
         team.setActive(request.active());
         teams.saveAndFlush(team);
 
+        if (request.developerIds() != null) {
+            setDevelopers(team, request.developerIds());
+        }
+        if (request.clientProductIds() != null || !request.active()) {
+            // A closed team covers nothing, so another team can take its products.
+            setProducts(team, request.active() ? request.clientProductIds() : List.of());
+        }
+        if (request.analyzerId() != null) {
+            clientAdmin.setMainAnalyzer(me, clientId, request.analyzerId());
+        }
+    }
+
+    private void setDevelopers(ProjectTeam team, List<Long> developerIds) {
         jdbc.sql("DELETE FROM team_member WHERE team_id = ?").param(team.getId()).update();
-        for (Long developerId : new TreeSet<>(request.developerIds())) {
+        for (Long developerId : new TreeSet<>(developerIds)) {
             person(developerId, Role.DEVELOPER, "Please choose only active developers.");
             jdbc.sql("INSERT INTO team_member (team_id, developer_id) VALUES (?, ?)").params(team.getId(), developerId).update();
         }
+    }
 
+    private void setProducts(ProjectTeam team, List<Long> clientProductIds) {
+        long clientId = team.getClient().getId();
         jdbc.sql("DELETE FROM team_product WHERE team_id = ?").param(team.getId()).update();
-        // A closed team covers nothing, so another team can take its products.
-        for (Long productId : request.active() ? new TreeSet<>(request.clientProductIds()) : new TreeSet<Long>()) {
+        for (Long productId : new TreeSet<>(clientProductIds)) {
             ClientProduct product = products.findById(productId).filter(row -> row.getClient().getId() == clientId)
                     .orElseThrow(() -> broken("This product does not belong to the client."));
             if (product.getProduct() == null) {
@@ -120,9 +145,6 @@ public class TeamAdmin {
                         throw new ApiException(ErrorCode.PRODUCT_HAS_TEAM, "\"" + product.getName() + "\" belongs to " + other + ".");
                     });
             jdbc.sql("INSERT INTO team_product (client_product_id, team_id, client_id) VALUES (?, ?, ?)").params(productId, team.getId(), clientId).update();
-        }
-        if (request.analyzerId() != null) {
-            clientAdmin.setMainAnalyzer(me, clientId, request.analyzerId());
         }
     }
 
@@ -149,7 +171,7 @@ public class TeamAdmin {
         AppUser analyzer = analyzers.ofClient(team.getClient().getId(), true).stream().findFirst().orElse(null);
         return new TeamView(team.getId(), team.getName(), team.getClient().getId(), team.getClient().getName(), view(analyzer, List.of()),
                 view(pm, List.of()), developers.stream().map(user -> view(user, places.getOrDefault(user.getId(), List.of()))).toList(),
-                products(team), team.isActive());
+                products(team), team.isActive(), team.getVersion());
     }
 
     private static TeamPerson view(AppUser user, List<String> companies) {

@@ -3648,6 +3648,14 @@
       },
       "SlaPoliciesRequest" : {
         "properties" : {
+          "days" : {
+            "items" : {
+              "$ref" : "#/components/schemas/WorkingDay"
+            },
+            "maxItems" : 7,
+            "minItems" : 7,
+            "type" : "array"
+          },
           "policies" : {
             "items" : {
               "$ref" : "#/components/schemas/SlaPolicyChange"
@@ -3911,6 +3919,10 @@
             },
             "type" : "array"
           },
+          "expectedVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "name" : {
             "maxLength" : 120,
             "minLength" : 0,
@@ -3921,7 +3933,7 @@
             "type" : "integer"
           }
         },
-        "required" : [ "active", "clientId", "clientProductIds", "developerIds", "name" ],
+        "required" : [ "active", "clientId", "name" ],
         "type" : "object"
       },
       "TeamView" : {
@@ -3960,9 +3972,13 @@
               "$ref" : "#/components/schemas/TeamProductView"
             },
             "type" : "array"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
-        "required" : [ "active", "clientId", "clientName", "developers", "id", "name", "products" ],
+        "required" : [ "active", "clientId", "clientName", "developers", "id", "name", "products", "version" ],
         "type" : "object"
       },
       "TicketAction" : {
@@ -4186,6 +4202,10 @@
           "supervisorName" : {
             "type" : "string"
           },
+          "teamsLed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "version" : {
             "format" : "int64",
             "type" : "integer"
@@ -4197,7 +4217,7 @@
             "type" : "array"
           }
         },
-        "required" : [ "email", "fullName", "id", "leave", "mayTurnOff", "role", "roleLabel", "status", "version", "worksFor" ],
+        "required" : [ "email", "fullName", "id", "leave", "mayTurnOff", "role", "roleLabel", "status", "teamsLed", "version", "worksFor" ],
         "type" : "object"
       },
       "Visibility" : {
@@ -10096,15 +10116,8 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/UserView"
-                }
-              }
-            },
-            "description" : "OK"
+          "204" : {
+            "description" : "No Content"
           },
           "default" : {
             "content" : {
@@ -10220,15 +10233,8 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/UserView"
-                }
-              }
-            },
-            "description" : "OK"
+          "204" : {
+            "description" : "No Content"
           },
           "default" : {
             "content" : {

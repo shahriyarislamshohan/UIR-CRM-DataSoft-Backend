@@ -48,8 +48,11 @@ public class PermissionGrid {
             this.side = side;
         }
 
-        /** The Overall Administrator always keeps every right. */
+        /** The Overall Administrator always keeps every right. Reports by developer are only for the PM (UC25). */
         private boolean lockedFor(Role role) {
+            if (this == REPORT_DEVELOPER) {
+                return role != Role.PROJECT_MANAGER;
+            }
             return role.side() == Side.SYSTEM || (side != null && side != role.side());
         }
     }

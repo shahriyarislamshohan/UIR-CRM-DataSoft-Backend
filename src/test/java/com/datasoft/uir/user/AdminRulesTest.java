@@ -71,7 +71,9 @@ class AdminRulesTest extends FlowTest {
             // The Overall Administrator keeps everything.
             "OVERALL_ADMIN, SYSTEM_SETTINGS, false",
             // Only shown, or not even that.
-            "CLIENT_ADMIN, DEVELOPER_NAMES, true", "DEVELOPER, CHAT_OTHER_COMPANY, true", "DATASOFT_ADMIN, AUDIT_VIEW, true", "DEVELOPER, NOTHING, true"})
+            "CLIENT_ADMIN, DEVELOPER_NAMES, true", "DEVELOPER, CHAT_OTHER_COMPANY, true", "DATASOFT_ADMIN, AUDIT_VIEW, true", "DEVELOPER, NOTHING, true",
+            // Only the PM and the Overall Administrator see reports by developer.
+            "DATASOFT_ADMIN, REPORT_DEVELOPER, true", "DEVELOPER, REPORT_DEVELOPER, true", "PROJECT_MANAGER, TICKET_REVIEW, true"})
     void aTickBoxCannotBreakTheFixedRules(Role role, String code, boolean allowed) throws Exception {
         List<String> before = jdbc.sql("SELECT CONCAT(role, permission_code) FROM role_permission ORDER BY 1").query(String.class).list();
         right(role, code, allowed).andExpect(status().is(422));
@@ -145,6 +147,16 @@ class AdminRulesTest extends FlowTest {
     }
 
     @Test
+    void timesAndWorkingHoursAreSavedTogetherOrNotAtAll() throws Exception {
+        String days = week("09:00", "15:00", "15:00").replace("{\"days\":", "").replaceFirst("}$", "");
+        String body = "{\"policies\":[{\"priority\":\"HIGH\",\"value\":%d,\"unit\":\"DAYS_WORKING\"}],\"days\":" + days + "}";
+        put("/admin/sla-policies", body.formatted(100_000)).andExpect(status().is(422));
+        admin.get("/admin/working-hours").andExpect(jsonPath("$[0].endTime").value("18:00:00"));
+        put("/admin/sla-policies", body.formatted(2)).andExpect(status().isOk());
+        assertThat(target("HIGH")).isEqualTo("720 WORKING");
+    }
+
+    @Test
     void aWeekWithoutAnOpenDayOrWithAWrongTimeIsRefused() throws Exception {
         put("/admin/working-hours", NORMAL_WEEK.replace("true", "false")).andExpect(status().is(422));
         put("/admin/working-hours", week("18:00", "09:00", "09:00")).andExpect(status().is(422));
@@ -170,6 +182,8 @@ class AdminRulesTest extends FlowTest {
         // The reminder can never be after the closing.
         put("/admin/settings", "{\"settings\":[{\"key\":\"close.auto_working_days\",\"value\":\"1\"}]}").andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.key == 'close.remind_working_days')].value").value("1"));
+        assertThat(jdbc.sql("SELECT detail FROM audit_log WHERE action = 'SETTINGS_CHANGED' ORDER BY id DESC LIMIT 1").query(String.class).single())
+                .contains("close.remind_working_days");
     }
 
     @ParameterizedTest

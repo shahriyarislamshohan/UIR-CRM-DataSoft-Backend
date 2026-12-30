@@ -11,12 +11,14 @@ import jakarta.validation.Validator;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.zip.ZipInputStream;
 import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.DataValidationHelper;
@@ -34,6 +36,10 @@ public class UserImport {
 
     static final int MAX_ROWS = 500;
     private static final long MAX_BYTES = 2_000_000;
+    /** A small file can hold a huge one. 500 people need far less than this. */
+    private static final int MAX_UNPACKED = 5_000_000;
+    private static final int MAX_PARTS = 200;
+    private static final String NO_EXCEL = "UIR cannot read this file. Please use an Excel file with the ending .xlsx.";
     private static final List<String> COLUMNS = List.of("Name", "Email", "Department", "Role", "Supervisor email");
 
     private final UserAdmin admin;
@@ -44,8 +50,7 @@ public class UserImport {
         this.admin = admin;
         this.users = users;
         this.validator = validator;
-        // A small file can hold a huge one. This stops it while it is unpacked.
-        ZipSecureFile.setMaxEntrySize(50_000_000);
+        ZipSecureFile.setMaxEntrySize(MAX_UNPACKED);
     }
 
     /** One line of the file. number is the line number that Excel shows. */
@@ -83,9 +88,11 @@ public class UserImport {
     /** asked is the company chosen by the Overall Administrator, or null for Datasoft. For everyone else it is not used. */
     @Transactional
     public ImportResult run(CurrentUser me, MultipartFile file, Long asked, boolean dryRun) {
+        List<Line> lines = read(file);
+        // Before the checks, so nobody is turned off between the check of a supervisor and the save.
+        admin.oneAtATime();
         List<Role> allowed = UserAdmin.rolesFor(me);
         Long companyId = me.role() == Role.OVERALL_ADMIN ? asked : me.clientId();
-        List<Line> lines = read(file);
         List<Checked> checked = check(lines, allowed, companyId);
         int invited = 0;
         if (!dryRun) {
@@ -112,11 +119,35 @@ public class UserImport {
                 asked.clientId(), newBosses.get(row.boss()), null, null);
     }
 
-    private static List<Line> read(MultipartFile file) {
+    /** Unpacks without keeping anything, only to count. */
+    private static void checkSize(MultipartFile file) throws IOException {
+        long all = 0;
+        int parts = 0;
+        byte[] buffer = new byte[8192];
+        try (ZipInputStream zip = new ZipInputStream(file.getInputStream())) {
+            while (zip.getNextEntry() != null) {
+                parts++;
+                for (int read = zip.read(buffer); read >= 0; read = zip.read(buffer)) {
+                    all += read;
+                    if (all > MAX_UNPACKED || parts > MAX_PARTS) {
+                        throw unreadable("This file has too much in it. Please copy the people to the sample file.");
+                    }
+                }
+            }
+        }
+    }
+
+    /** One file at a time, because reading needs a lot of memory for a short moment. */
+    private static synchronized List<Line> read(MultipartFile file) {
         if (file.getSize() > MAX_BYTES) {
             throw new ApiException(ErrorCode.FILE_TOO_LARGE, "Please choose a file below 2 MB.");
         }
         List<Line> lines = new ArrayList<>();
+        try {
+            checkSize(file);
+        } catch (IOException e) {
+            throw unreadable(NO_EXCEL);
+        }
         try (XSSFWorkbook book = new XSSFWorkbook(file.getInputStream())) {
             DataFormatter format = new DataFormatter();
             Sheet sheet = book.getSheetAt(0);
@@ -145,7 +176,7 @@ public class UserImport {
             throw e;
         } catch (IOException | RuntimeException e) {
             // POI has many own errors for a file that is broken or is no Excel file.
-            throw unreadable("UIR cannot read this file. Please use an Excel file with the ending .xlsx.");
+            throw unreadable(NO_EXCEL);
         }
         if (lines.isEmpty()) {
             throw unreadable("There are no people in this file.");
@@ -192,12 +223,17 @@ public class UserImport {
             problem = "Email is not right";
         } else if (wrong.contains("department")) {
             problem = "Department is too long";
-        } else if (!seen.add(email)) {
+        } else if (!seen.add(withoutAccents(email))) {
             problem = "Email is in the file twice";
         } else if (users.existsByEmail(email)) {
             problem = "Email is already used";
         }
         return new Checked(line, role, request, null, problem);
+    }
+
+    /** The database thinks that "josé" and "jose" are the same. */
+    private static String withoutAccents(String text) {
+        return Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
     }
 
     /** Without an email in the file, the only supervisor of the company is used. */

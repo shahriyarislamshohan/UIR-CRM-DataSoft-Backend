@@ -69,7 +69,8 @@ public class AdminController {
     @PutMapping("/admin/sla-policies")
     List<SlaPolicyView> changeSlaPolicies(@Me CurrentUser me, @Valid @RequestBody SlaPoliciesRequest request) {
         return views(rules.changePolicies(me, request.policies().stream()
-                .map(change -> new Policy(change.priority(), change.value(), change.unit())).toList()));
+                .map(change -> new Policy(change.priority(), change.value(), change.unit())).toList(),
+                request.days() == null ? null : week(request.days())));
     }
 
     private static List<SlaPolicyView> views(List<Policy> policies) {
@@ -83,8 +84,11 @@ public class AdminController {
 
     @PutMapping("/admin/working-hours")
     List<WorkingDay> changeWorkingHours(@Me CurrentUser me, @Valid @RequestBody WorkingHoursRequest request) {
-        return days(rules.changeWeek(me, request.days().stream()
-                .map(day -> new Day(day.day(), day.working(), day.startTime(), day.endTime())).toList()));
+        return days(rules.changeWeek(me, week(request.days())));
+    }
+
+    private static List<Day> week(List<WorkingDay> days) {
+        return days.stream().map(day -> new Day(day.day(), day.working(), day.startTime(), day.endTime())).toList();
     }
 
     private static List<WorkingDay> days(List<Day> week) {
@@ -153,7 +157,9 @@ public class AdminController {
     record SlaPolicyChange(@NotNull Priority priority, @Positive Integer value, DeadlineUnit unit) {
     }
 
-    record SlaPoliciesRequest(@NotEmpty List<@NotNull @Valid SlaPolicyChange> policies) {
+    /** With days, the working hours are saved in the same step. */
+    record SlaPoliciesRequest(@NotEmpty List<@NotNull @Valid SlaPolicyChange> policies,
+            @Size(min = 7, max = 7) List<@NotNull @Valid WorkingDay> days) {
     }
 
     record WorkingDay(@NotNull DayOfWeek day, @NotNull Boolean working, LocalTime startTime, LocalTime endTime) {

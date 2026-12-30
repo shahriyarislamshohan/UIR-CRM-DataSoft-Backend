@@ -16,6 +16,8 @@ import com.datasoft.uir.user.UserController.LeavePeriod;
 import com.datasoft.uir.user.UserController.NewUserRequest;
 import com.datasoft.uir.user.UserController.PersonOption;
 import com.datasoft.uir.user.UserController.UserView;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -43,9 +45,10 @@ public class UserAdmin {
     private final OpenWork work;
     private final Workplaces workplaces;
     private final AuditLogService audit;
+    private final EntityManager em;
 
     public UserAdmin(AppUserRepository users, UserLeaveRepository leaves, PermissionRepository permissions, ClientRepository clients,
-            PasswordLinks links, OpenWork work, Workplaces workplaces, AuditLogService audit) {
+            PasswordLinks links, OpenWork work, Workplaces workplaces, AuditLogService audit, EntityManager em) {
         this.users = users;
         this.leaves = leaves;
         this.permissions = permissions;
@@ -54,6 +57,7 @@ public class UserAdmin {
         this.work = work;
         this.workplaces = workplaces;
         this.audit = audit;
+        this.em = em;
     }
 
     // ---- who may manage whom
@@ -76,6 +80,9 @@ public class UserAdmin {
             throw new ApiException(ErrorCode.FORBIDDEN, "You cannot give this role.");
         }
         if (role.side() != Side.CLIENT) {
+            if (me.role() == Role.OVERALL_ADMIN && asked != null) {
+                throw broken("A person of a client company cannot get a Datasoft role.");
+            }
             return null;
         }
         Long id = me.role() == Role.OVERALL_ADMIN ? asked : me.clientId();
@@ -100,9 +107,9 @@ public class UserAdmin {
 
     /**
      * Changes of roles and of closed accounts wait for each other. Otherwise two requests at the same moment could each
-     * think that the other Overall Administrator stays. Must be the first query of the transaction.
+     * think that the other Overall Administrator stays, or choose a supervisor or backup who is just being turned off. Must be the first query of the transaction.
      */
-    private void oneAtATime() {
+    void oneAtATime() {
         permissions.lockByCode("SYSTEM_SETTINGS").orElseThrow();
     }
 
@@ -133,6 +140,7 @@ public class UserAdmin {
         Map<Long, List<LeavePeriod>> leave = ids.isEmpty() ? Map.of() : leaves.ofUsers(ids).stream().collect(Collectors.groupingBy(
                 row -> row.getUser().getId(), Collectors.mapping(row -> new LeavePeriod(row.getStartDate(), row.getEndDate()), Collectors.toList())));
         Map<Long, List<String>> places = workplaces.companiesOf(ids);
+        Map<Long, Integer> led = workplaces.teamsLedBy(ids);
         return people.stream().map(user -> new UserView(user.getId(), user.getFullName(), user.getEmail(), user.getPhone(), user.getDepartment(),
                 user.getRole(), user.getRole().label(), user.getStatus(), idOf(user.getClient()),
                 user.getClient() == null ? null : user.getClient().getName(),
@@ -140,7 +148,7 @@ public class UserAdmin {
                 user.getSupervisor() == null ? null : user.getSupervisor().getFullName(),
                 user.getBackupUser() == null ? null : user.getBackupUser().getId(),
                 user.getBackupUser() == null ? null : user.getBackupUser().getFullName(),
-                leave.getOrDefault(user.getId(), List.of()), places.getOrDefault(user.getId(), List.of()),
+                leave.getOrDefault(user.getId(), List.of()), places.getOrDefault(user.getId(), List.of()), led.getOrDefault(user.getId(), 0),
                 user.getId() != me.id() && !isLastOverallAdmin(user), user.getLastLoginAt(), user.getVersion())).toList();
     }
 
@@ -151,9 +159,19 @@ public class UserAdmin {
         return view(me, user);
     }
 
-    /** Saves the person and sends the invitation. Also used by the Excel list and for the first Client Administrator. */
+    /** Saves the person and sends the invitation. Also used by the Excel list. */
     public AppUser invite(CurrentUser me, NewUserRequest request) {
-        Client company = companyFor(me, request.role(), request.clientId());
+        oneAtATime();
+        return invite(me, request, companyFor(me, request.role(), request.clientId()));
+    }
+
+    /** For the person who adds the client. The right to do that is checked already, so no right for members is needed. */
+    public void inviteFirstAdmin(CurrentUser me, Client company, String name, String email, String phone) {
+        invite(me, new NewUserRequest(name, email, phone, null, Role.CLIENT_ADMIN, company.getId(), null, null, null), company);
+    }
+
+    private AppUser invite(CurrentUser me, NewUserRequest request, Client company) {
+        needsActive(company);
         String email = normal(request.email());
         if (users.existsByEmail(email)) {
             throw broken("This email is already used in UIR.");
@@ -224,6 +242,7 @@ public class UserAdmin {
 
     public void resendInvite(CurrentUser me, long id) {
         AppUser user = lockMine(me, id);
+        needsActive(user.getClient());
         if (user.getStatus() != UserStatus.INVITED) {
             throw broken("This person has a password already.");
         }
@@ -276,11 +295,13 @@ public class UserAdmin {
     }
 
     public UserView activate(CurrentUser me, long id) {
+        oneAtATime();
         AppUser user = lockMine(me, id);
         if (user.getStatus() != UserStatus.DEACTIVATED) {
             throw broken("This account is not turned off.");
         }
-        if (user.getRole() == Role.ROOT_USER && (user.getSupervisor() == null || user.getSupervisor().getStatus() == UserStatus.DEACTIVATED)) {
+        needsActive(user.getClient());
+        if (user.getRole() == Role.ROOT_USER && !maySupervise(user.getSupervisor(), user.getClient())) {
             throw broken("Please choose a supervisor for this person first, with Edit.");
         }
         user.setStatus(user.getPasswordHash() == null ? UserStatus.INVITED : UserStatus.ACTIVE);
@@ -298,19 +319,20 @@ public class UserAdmin {
         return id == me.id() ? users.lockById(id).orElseThrow(UserAdmin::notFound) : lockMine(me, id);
     }
 
-    public UserView setBackup(CurrentUser me, long id, Long backupId) {
+    /** No answer with the name of the backup: a developer may not learn the names of other developers this way. */
+    public void setBackup(CurrentUser me, long id, Long backupId) {
+        oneAtATime();
         AppUser user = meOrMine(me, id);
         Map<String, Object> before = summary(user);
         user.setBackupUser(backupFor(user, backupId));
         audit.recordChange(me, idOf(user.getClient()), "USER_CHANGED", "app_user", id, before, summary(user));
-        return view(me, user);
     }
 
-    public UserView setLeave(CurrentUser me, long id, List<LeavePeriod> periods) {
+    public void setLeave(CurrentUser me, long id, List<LeavePeriod> periods) {
         AppUser user = meOrMine(me, id);
+        Map<String, Object> before = summary(user);
         saveLeave(user, periods);
-        audit.record(me, idOf(user.getClient()), "USER_LEAVE_CHANGED", "app_user", id, Map.of("leave", periods.toString()));
-        return view(me, user);
+        audit.recordChange(me, idOf(user.getClient()), "USER_CHANGED", "app_user", id, before, summary(user));
     }
 
     private AppUser backupFor(AppUser user, Long backupId) {
@@ -327,9 +349,20 @@ public class UserAdmin {
             return null;
         }
         return (supervisorId == null ? Optional.<AppUser>empty() : users.findById(supervisorId))
-                .filter(boss -> boss.getRole() == Role.CLIENT_SUPERVISOR && boss.getStatus() != UserStatus.DEACTIVATED
-                        && Objects.equals(idOf(boss.getClient()), idOf(company)))
+                .filter(boss -> maySupervise(boss, company))
                 .orElseThrow(() -> broken("Please choose which supervisor gets their tickets."));
+    }
+
+    private static boolean maySupervise(AppUser boss, Client company) {
+        return boss != null && boss.getRole() == Role.CLIENT_SUPERVISOR && boss.getStatus() != UserStatus.DEACTIVATED
+                && Objects.equals(idOf(boss.getClient()), idOf(company));
+    }
+
+    /** Nobody of a closed company can log in, so an invitation would never arrive. */
+    private static void needsActive(Client company) {
+        if (company != null && !company.isActive()) {
+            throw broken("This company is turned off.");
+        }
     }
 
     private void saveLeave(AppUser user, List<LeavePeriod> periods) {
@@ -343,6 +376,9 @@ public class UserAdmin {
                 throw broken("Two leave times have the same day.");
             }
         }
+        if (sorted.equals(leaveOf(user))) {
+            return;
+        }
         leaves.deleteOf(user.getId());
         for (LeavePeriod period : sorted) {
             UserLeave row = new UserLeave();
@@ -351,11 +387,18 @@ public class UserAdmin {
             row.setEndDate(period.endDate());
             leaves.save(row);
         }
+        // The leave is in another table. Without this, a form that was opened before would write the old leave back.
+        users.flush();
+        em.lock(user, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
     }
 
     // ---- small helpers
 
-    private static Map<String, Object> summary(AppUser user) {
+    private List<LeavePeriod> leaveOf(AppUser user) {
+        return leaves.ofUsers(List.of(user.getId())).stream().map(row -> new LeavePeriod(row.getStartDate(), row.getEndDate())).toList();
+    }
+
+    private Map<String, Object> summary(AppUser user) {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("name", user.getFullName());
         values.put("phone", user.getPhone());
@@ -363,6 +406,7 @@ public class UserAdmin {
         values.put("role", user.getRole().name());
         values.put("supervisorId", user.getSupervisor() == null ? null : user.getSupervisor().getId());
         values.put("backupUserId", user.getBackupUser() == null ? null : user.getBackupUser().getId());
+        values.put("leave", leaveOf(user).stream().map(period -> period.startDate() + " to " + period.endDate()).toList());
         return values;
     }
 
