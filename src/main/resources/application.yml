@@ -50,6 +50,8 @@ server:
   # Only the Express server on this computer may tell the real address of the user.
   request.header.forwarded.strategy: web-server
   tomcat.remoteip.internal-proxies: "127\\.0\\.0\\.1|0:0:0:0:0:0:0:1|::1"
+# The number of the request (RequestNumber) is in every line that belongs to one.
+logging.pattern.correlation: "[%X{request:-}] "
 management:
   endpoints:
     web:
