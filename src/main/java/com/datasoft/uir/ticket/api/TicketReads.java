@@ -165,11 +165,13 @@ class TicketReads {
     /** Only these texts ever get into the query. */
     private static String order(TicketSort sort) {
         String urgent = "CASE COALESCE(t.priority, t.reportedUrgency) WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'NORMAL' THEN 2 ELSE 3 END";
+        // What is done comes last, or old closed tickets would hide the new ones.
+        String open = "CASE t.status WHEN 'CLOSED' THEN 2 WHEN 'SOLVED' THEN 1 ELSE 0 END, ";
         return " ORDER BY " + switch (sort == null ? TicketSort.NEWEST : sort) {
             case NEWEST -> "t.id DESC";
             case OLDEST -> "t.id";
-            case DEADLINE -> "CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt, t.id";
-            case PRIORITY -> urgent + ", t.id";
+            case DEADLINE -> open + "CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt, t.id";
+            case PRIORITY -> open + urgent + ", t.id";
             case UPDATED -> "t.updatedAt DESC, t.id DESC";
         };
     }
@@ -308,7 +310,11 @@ class TicketReads {
 
     /** Similar open tickets of the own company (7.8). Titles of others are shown, but never who wrote them. */
     List<SimilarTicket> similar(CurrentUser me, Long productId, String text) {
-        if (me.clientId() == null || text.isBlank()) {
+        // Only for the form of the Root User. Others may see only their own tickets (4.3).
+        if (me.role() != Role.ROOT_USER) {
+            throw new ApiException(ErrorCode.FORBIDDEN, "Only a Root User can report a problem.");
+        }
+        if (text.isBlank()) {
             return List.of();
         }
         Set<Long> acting = access.reader(me).actingIds();

@@ -6,6 +6,7 @@ import com.datasoft.uir.client.ClientProductRepository;
 import com.datasoft.uir.common.error.ApiException;
 import com.datasoft.uir.common.error.ErrorCode;
 import com.datasoft.uir.common.settings.SettingsService;
+import com.datasoft.uir.file.Attachment;
 import com.datasoft.uir.file.FileService;
 import com.datasoft.uir.notification.NotificationLevel;
 import com.datasoft.uir.notification.NotificationType;
@@ -85,6 +86,9 @@ public class SubmitService {
         if (asked.issueStartedAt() != null && asked.issueStartedAt().isAfter(now.plus(Duration.ofMinutes(5)))) {
             throw broken("The problem cannot start in the future.");
         }
+        if (asked.issueStartedAt() != null && asked.issueStartedAt().isBefore(now.minus(Duration.ofDays(3660)))) {
+            throw broken("Please check when it started.");
+        }
         AppUser supervisor = supervisorOf(reporter);
         Ticket ticket = new Ticket();
         ticket.setClient(reporter.getClient());
@@ -102,10 +106,11 @@ public class SubmitService {
         if (asked.linkedTicketNo() != null && !asked.linkedTicketNo().isBlank()) {
             ticket.setLinkedTicket(access.find(reader, asked.linkedTicketNo().strip()));
         }
+        List<Attachment> taken = files.take(asked.fileIds(), me.id());
         // The last step before the save: all other new tickets wait for this number.
         ticket.setTicketNo(nextNumber(now));
         tickets.saveAndFlush(ticket);
-        files.attachToTicket(asked.fileIds(), me.id(), ticket);
+        files.attachToTicket(taken, ticket);
         if (asked.draftId() != null) {
             drafts.findById(asked.draftId()).filter(draft -> draft.getOwner().getId().equals(me.id())).ifPresent(drafts::delete);
         }
@@ -126,10 +131,8 @@ public class SubmitService {
             throw noSupervisor();
         }
         AppUser found = users.backupOnLeave(linked.getId(), backups.today()).orElse(linked);
-        if (found.getStatus() == UserStatus.DEACTIVATED) {
-            throw noSupervisor();
-        }
-        return found;
+        // Read again and hold: nobody can turn this account off before the ticket is saved.
+        return users.hold(found.getId()).filter(user -> user.getStatus() != UserStatus.DEACTIVATED).orElseThrow(SubmitService::noSupervisor);
     }
 
     private static ApiException noSupervisor() {

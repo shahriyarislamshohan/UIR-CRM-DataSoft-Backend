@@ -91,6 +91,74 @@ class ClientTicketTest extends TicketFlow {
         root.post("/tickets", newTicketBody("Again", ",\"fileIds\":[" + file + "]")).andExpect(status().is(422));
     }
 
+    /** The same draft in two windows, sent at the same moment. */
+    @Test
+    void oneFileNeverGoesToTwoTickets() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            long file = root.read(root.upload("/files", new MockMultipartFile("file", "a.txt", null, "Error".getBytes()))).path("id").asLong();
+            List<Callable<Integer>> both = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                Browser browser = logInQuickly();
+                both.add(() -> browser.post("/tickets", newTicketBody("Twice", ",\"fileIds\":[" + file + "]")).andReturn().getResponse().getStatus());
+            }
+            List<Integer> answers = new ArrayList<>();
+            try (ExecutorService threads = Executors.newFixedThreadPool(2)) {
+                for (Future<Integer> done : threads.invokeAll(both)) {
+                    answers.add(done.get());
+                }
+            }
+            assertThat(answers).containsExactlyInAnyOrder(200, 422);
+        }
+    }
+
+    /** Every text may be as long as the form allows. */
+    @Test
+    void theLongestTextsAreSaved() throws Exception {
+        String longest = "ü".repeat(5000);
+        String ticketNo = submit(root, "T".repeat(200));
+        act(boss, ticketNo, "start-review", "");
+        act(boss, ticketNo, "ask-reporter", "\"question\":\"" + longest + "\"").andExpect(status().isOk());
+        act(root, ticketNo, "answer-reporter", "\"answer\":\"" + longest + "\"").andExpect(status().isOk());
+        act(boss, ticketNo, "assign-solver", "\"solverId\":%d,\"priority\":\"HIGH\",\"note\":\"%s\"".formatted(solver.getId(), longest)).andExpect(status().isOk());
+        act(fixer, ticketNo, "hold-inside", "\"reason\":\"" + "ü".repeat(500) + "\"").andExpect(status().isOk());
+        fixer.post("/tickets/" + ticketNo + "/notes", "{\"expectedVersion\":%d,\"visibility\":\"CLIENT\",\"text\":\"%s\"}".formatted(version(ticketNo), longest)).andExpect(status().isOk());
+        act(fixer, ticketNo, "solve-inside", "\"solutionNote\":\"" + longest + "\"").andExpect(status().isOk());
+        String second = submit(root, "Second");
+        act(boss, second, "start-review", "");
+        act(boss, second, "reject", "\"reason\":\"" + "ü".repeat(1000) + "\"").andExpect(status().isOk());
+        root.get("/tickets/" + second + "/tracking").andExpect(jsonPath("$.updates[0].message").value("Rejected it: " + "ü".repeat(1000)));
+    }
+
+    @Test
+    void datesFarAwayAreRefused() throws Exception {
+        String ticketNo = submit(root, "Printer");
+        act(boss, ticketNo, "start-review", "");
+        for (String date : List.of("2099-01-01T00:00:00Z", "+999999999-01-01T00:00:00Z")) {
+            act(boss, ticketNo, "solve-myself", "\"priority\":\"HIGH\",\"dueAt\":\"" + date + "\"").andExpect(status().is4xxClientError());
+        }
+        for (String date : List.of("0001-01-01T00:00:00Z", "-999999999-01-01T00:00:00Z", "2027-01-01T00:00:00Z")) {
+            root.post("/tickets", newTicketBody("T", ",\"issueStartedAt\":\"" + date + "\"")).andExpect(status().is4xxClientError());
+        }
+    }
+
+    /** The client sees no name of the Overall Administrator, also not in notes and notifications. */
+    @Test
+    void stepsOfTheOverallAdministratorHaveNoNameForTheClient() throws Exception {
+        String ticketNo = submit(root, "Printer");
+        AppUser boss2 = person(Role.OVERALL_ADMIN, null);
+        jdbc.sql("UPDATE app_user SET full_name = 'Zarathustra Nobody' WHERE id = ?").param(boss2.getId()).update();
+        Browser admin = logIn(boss2);
+        act(admin, ticketNo, "start-review", "\"adminReason\":\"By phone\"").andExpect(status().isOk());
+        admin.post("/tickets/" + ticketNo + "/notes", "{\"expectedVersion\":%d,\"visibility\":\"CLIENT\",\"text\":\"Hello\",\"adminReason\":\"By phone\"}".formatted(version(ticketNo)));
+        for (String path : List.of("", "/tracking", "/history")) {
+            boss.get("/tickets/" + ticketNo + path).andExpect(status().isOk()).andExpect(content().string(not(containsString("Zarathustra"))))
+                    .andExpect(content().string(not(containsString("By phone"))));
+        }
+        boss.get("/tickets/" + ticketNo).andExpect(jsonPath("$.notes[0].authorName").value("Datasoft team"));
+        assertThat(jdbc.sql("SELECT title FROM notification WHERE user_id = ?").param(reporter.getId()).query(String.class).list()).isNotEmpty()
+                .noneMatch(title -> title.contains("Zarathustra"));
+    }
+
     @Test
     void aTicketNeedsAProductOfTheOwnCompanyAndASupervisor() throws Exception {
         long foreign = jdbc.sql("SELECT id FROM client_product WHERE client_id <> ? LIMIT 1").param(save(data -> data.ticket()).getClient().getId()).query(Long.class).single();
@@ -144,8 +212,15 @@ class ClientTicketTest extends TicketFlow {
         for (Role role : List.of(Role.PROJECT_MANAGER, Role.DEVELOPER, Role.DATASOFT_ADMIN)) {
             others.add(person(role, null));
         }
+        // Even when they are linked already: only sending opens the ticket for Datasoft.
+        jdbc.sql("UPDATE ticket SET pm_id = ? WHERE ticket_no = ?").params(others.get(others.size() - 3).getId(), ticketNo).update();
+        jdbc.sql("INSERT INTO ticket_assignment (ticket_id, developer_id, work_status, assigned_by, assigned_at) SELECT id, ?, 'TODO', ?, submitted_at FROM ticket WHERE ticket_no = ?")
+                .params(others.get(others.size() - 2).getId(), others.get(others.size() - 3).getId(), ticketNo).update();
+        long file = root.read(root.upload("/files", new MockMultipartFile("file", "a.txt", null, "Error".getBytes()))).path("id").asLong();
+        root.post("/tickets", newTicketBody("With a file", ",\"fileIds\":[" + file + "]")).andExpect(status().isOk());
         for (AppUser other : others) {
             Browser browser = logIn(other);
+            browser.get("/files/" + file).andExpect(status().isNotFound());
             for (String path : List.of("", "/tracking", "/choices")) {
                 browser.get("/tickets/" + ticketNo + path).andExpect(status().isNotFound());
             }
@@ -167,6 +242,9 @@ class ClientTicketTest extends TicketFlow {
                 .andExpect(content().string(not(containsString(reporter.getFullName()))));
         root.get(path).andExpect(jsonPath("$[0].canOpen").value(true));
         logIn(person(Role.ROOT_USER, save(data -> data.client()))).get(path).andExpect(jsonPath("$.length()").value(0));
+        // Only for the form of the Root User. A solver may see only the own tasks.
+        fixer.get(path).andExpect(status().isForbidden());
+        boss.get(path).andExpect(status().isForbidden());
     }
 
     // ---- the work
@@ -331,7 +409,9 @@ class ClientTicketTest extends TicketFlow {
         boss.get("/tickets?q=" + critical).andExpect(jsonPath("$.items[0].nearDeadline").value(true)).andExpect(jsonPath("$.items[0].late").value(false));
         clock.forward(Duration.ofMinutes(30));
         boss.get("/tickets?late=true").andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].late").value(true));
-        boss.get("/tickets?late=false").andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].ticketNo").value(high));
+        act(boss, critical, "solve-inside", "\"solutionNote\":\"Done\"");
+        boss.get("/tickets?sort=PRIORITY").andExpect(jsonPath("$.items[0].ticketNo").value(high));
+        boss.get("/tickets?late=false&status=NEW").andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].ticketNo").value(high));
     }
 
     @Test

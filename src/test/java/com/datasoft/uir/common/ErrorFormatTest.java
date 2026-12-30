@@ -25,6 +25,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.Order;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -61,6 +62,7 @@ class ErrorFormatTest extends IntegrationTest {
             "DELETE, /test/form, 405, METHOD_NOT_ALLOWED",
             "GET, /test/number/abc, 400, INVALID_INPUT",
             "GET, /test/changed, 409, STALE_DATA",
+            "GET, /test/stopped, 409, STALE_DATA",
             "GET, /test/denied, 403, FORBIDDEN",
             "GET, /test/broken, 500, SERVER_ERROR"})
     void errorsOfSpringAndJavaHaveTheSameFormat(HttpMethod method, String path, int status, ErrorCode code) throws Exception {
@@ -113,7 +115,8 @@ class ErrorFormatTest extends IntegrationTest {
     @Test
     @WithMockUser
     void withLoginAClosedPathIs403() throws Exception {
-        expectError(mvc.perform(get("/api/v1/tickets")), 403, ErrorCode.FORBIDDEN);
+        // No line in SecurityConfig opens this path, so it must be closed by itself.
+        expectError(mvc.perform(get("/api/v1/forgotten-path")), 403, ErrorCode.FORBIDDEN);
     }
 
     @Test
@@ -167,6 +170,11 @@ class ErrorFormatTest extends IntegrationTest {
 
             @GetMapping("/test/number/{number}")
             void number(@PathVariable int number) {
+            }
+
+            @GetMapping("/test/stopped")
+            void stopped() {
+                throw new CannotAcquireLockException(SECRET);
             }
 
             @GetMapping("/test/changed")

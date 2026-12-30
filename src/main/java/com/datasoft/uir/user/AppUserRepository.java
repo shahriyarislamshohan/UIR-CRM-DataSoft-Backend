@@ -21,6 +21,11 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
     @Query("SELECT u FROM AppUser u WHERE u.id = :id")
     Optional<AppUser> lockById(long id);
 
+    /** Others can still read and hold this person, but nobody can change them until the end of this transaction. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT u FROM AppUser u WHERE u.id = :id AND u.status <> 'DEACTIVATED'")
+    Optional<AppUser> hold(long id);
+
     Optional<AppUser> findByEmail(String email);
 
     boolean existsByEmail(String email);

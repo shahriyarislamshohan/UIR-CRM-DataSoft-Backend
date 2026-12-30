@@ -10,6 +10,7 @@ import org.springframework.context.MessageSourceResolvable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -51,6 +52,12 @@ public class ApiErrorHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler
     ResponseEntity<ProblemDetail> changedByOther(OptimisticLockingFailureException error) {
         return answer(ErrorCode.STALE_DATA, "Someone changed this first. Please load it again.", List.of());
+    }
+
+    /** Two changes waited for each other, and the database stopped one of them. Nothing of it is saved. */
+    @ExceptionHandler
+    ResponseEntity<ProblemDetail> stopped(PessimisticLockingFailureException error) {
+        return answer(ErrorCode.STALE_DATA, "Someone changed this at the same moment. Please try again.", List.of());
     }
 
     /** Two requests at the same moment wrote the same name or email. The checks before could not see it. */

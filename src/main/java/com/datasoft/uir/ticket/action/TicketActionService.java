@@ -122,7 +122,7 @@ public class TicketActionService {
             row.setAnswer(answer.strip());
             row.setAnsweredBy(step.actor);
             row.setAnsweredAt(step.now);
-            files.attachToQuestion(fileIds, step.actor.getId(), row);
+            files.attachToQuestion(files.take(fileIds, step.actor.getId()), row);
             step.waitsAgain();
             step.history(Visibility.CLIENT, Texts.all("Answered: " + answer.strip()));
             step.needs(step.ticket.getSupervisor(), step.actorFirstName() + " answered: " + step.ticket.getTicketNo());
@@ -194,7 +194,7 @@ public class TicketActionService {
     }
 
     private AppUser colleague(Ticket ticket, long userId, Role role, String problem) {
-        return users.findById(userId).filter(user -> user.getRole() == role && user.getStatus() == UserStatus.ACTIVE
+        return users.hold(userId).filter(user -> user.getRole() == role && user.getStatus() == UserStatus.ACTIVE
                 && user.getClient() != null && Objects.equals(user.getClient().getId(), ticket.getClient().getId())).orElseThrow(() -> broken(problem));
     }
 

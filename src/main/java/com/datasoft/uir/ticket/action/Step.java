@@ -79,8 +79,9 @@ final class Step {
         notifier.tell(to, actor.getId(), NotificationType.STATUS_CHANGED, NotificationLevel.SMALL, ticket, title, ticket.getTitle());
     }
 
+    /** For the client side. Steps of the Overall Administrator have no name there, as in the history (4.4). */
     String actorFirstName() {
-        return firstName(actor);
+        return reader.isOverallAdmin() ? "The Datasoft team" : firstName(actor);
     }
 
     static String firstName(AppUser user) {

@@ -25,6 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.MANDATORY)
 public class DeadlineService {
 
+    private static final Duration FARTHEST = Duration.ofDays(366);
+
     private final TicketDeadlineRepository deadlines;
     private final SlaPolicyRepository policies;
     private final WorkingHoursRepository hours;
@@ -72,6 +74,10 @@ public class DeadlineService {
         Instant due = dueAt == null ? suggest(priority, now).orElseThrow(() -> broken("Please choose a date for a ticket with low priority.")) : dueAt;
         if (!due.isAfter(now)) {
             throw broken("The deadline must be in the future.");
+        }
+        // The calendar goes day by day, so a date in the year 9999 would block the server.
+        if (due.isAfter(now.plus(FARTHEST))) {
+            throw broken("The deadline can be at most one year from now.");
         }
         WorkCalendar calendar = calendar();
         Duration target = clock == ClockType.CALENDAR ? Duration.between(now, due) : calendar.workingBetween(now, due);

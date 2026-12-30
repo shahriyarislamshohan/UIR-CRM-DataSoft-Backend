@@ -47,4 +47,19 @@ class FileTypesTest {
         assertThat(FileTypes.check("a.zip", plain.toByteArray())).contains("application/zip");
         assertThat(FileTypes.check("a.xlsx", plain.toByteArray())).isEmpty();
     }
+
+    /** A small file that gets very large when it is unpacked. */
+    @Test
+    void unpackingStops() throws Exception {
+        ByteArrayOutputStream bomb = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bomb)) {
+            zip.putNextEntry(new ZipEntry("big"));
+            for (int i = 0; i < 110; i++) {
+                zip.write(new byte[1_000_000]);
+            }
+            zip.putNextEntry(new ZipEntry("[Content_Types].xml"));
+            zip.putNextEntry(new ZipEntry("word/document.xml"));
+        }
+        assertThat(FileTypes.check("a.docx", bomb.toByteArray())).isEmpty();
+    }
 }

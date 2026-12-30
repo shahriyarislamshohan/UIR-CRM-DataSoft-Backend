@@ -13,6 +13,7 @@ import com.datasoft.uir.ticket.access.Reader;
 import com.datasoft.uir.ticket.action.ActionRules;
 import com.datasoft.uir.ticket.api.TicketView.Note;
 import com.datasoft.uir.ticket.api.TicketView.Question;
+import com.datasoft.uir.ticket.domain.ActorRole;
 import com.datasoft.uir.ticket.domain.InfoRequestKind;
 import com.datasoft.uir.ticket.domain.Priority;
 import com.datasoft.uir.ticket.domain.Ticket;
@@ -86,9 +87,9 @@ class TicketViewMapper {
                 questions.ofTicket(ticket.getId()), answers, own.stream().map(FileService::view).toList());
     }
 
-    private List<Note> notes(Ticket ticket, Visibility... kinds) {
+    private List<Note> notes(Ticket ticket, Reader reader, Visibility... kinds) {
         return notes.ofTicket(ticket.getId(), List.of(kinds)).stream()
-                .map(note -> new Note(note.getId(), note.getAuthor().getFullName(), note.getBody(), note.getCreatedAt())).toList();
+                .map(note -> new Note(note.getId(), People.actor(note.getAuthor(), ActorRole.of(note.getAuthor().getRole()), reader), note.getBody(), note.getCreatedAt())).toList();
     }
 
     private static String name(AppUser user) {
@@ -109,7 +110,7 @@ class TicketViewMapper {
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(true, leads), null, null, ticket.getHoldReasonCode(), ticket.getSolutionNote(), ticket.getCloseReason(), linked(ticket), null,
                 // The Root User sees that something happened, but not the notes (4.4).
-                reporter ? List.of() : notes(ticket, Visibility.CLIENT, Visibility.BOTH), ticket.getSupervisor().getFullName(), name(ticket.getInternalSolver()),
+                reporter ? List.of() : notes(ticket, reader, Visibility.CLIENT, Visibility.BOTH), ticket.getSupervisor().getFullName(), name(ticket.getInternalSolver()),
                 reporter ? null : ticket.getHoldReasonText(), ticket.getInternalStartedAt() != null, ticket.getReporterFeedback(), ticket.getAutoCloseAt(),
                 rules.available(reader, ticket));
     }
@@ -121,7 +122,7 @@ class TicketViewMapper {
                 People.withNow(ticket, c.reporterIsAsked(), reader), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(true, true), null, null, ticket.getHoldReasonCode(), ticket.getSolutionNote(), ticket.getCloseReason(), linked(ticket), null,
-                notes(ticket, Visibility.values()), ticket.getDatasoftSummary(), ticket.getRoute(), name(ticket.getAnalyzer()), name(ticket.getPm()),
+                notes(ticket, reader, Visibility.values()), ticket.getDatasoftSummary(), ticket.getRoute(), name(ticket.getAnalyzer()), name(ticket.getPm()),
                 name(ticket.getGeneralAdmin()), ticket.getTeam() == null ? null : ticket.getTeam().getName(), ticket.isPmCheckPending(), List.of(),
                 ticket.getSupervisor().getFullName(), name(ticket.getInternalSolver()), ticket.getHoldReasonText(), ticket.getInternalStartedAt() != null,
                 rules.available(reader, ticket));

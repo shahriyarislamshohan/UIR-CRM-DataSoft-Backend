@@ -16,10 +16,10 @@ import com.datasoft.uir.user.Role;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.TreeSet;
-import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -56,11 +56,6 @@ public class FileService {
         if (file.getSize() > megabytes * 1024L * 1024L) {
             throw new ApiException(ErrorCode.FILE_TOO_LARGE, "Please choose a file up to " + megabytes + " MB.");
         }
-        // A locked row, so many uploads at once cannot get around the limit.
-        var owner = users.lockById(me.id()).orElseThrow();
-        if (rows.countWaiting(me.id()) >= MOST_WAITING) {
-            throw broken("You have too many files that are not sent yet. Please send your ticket first.");
-        }
         String name = cleanName(file.getOriginalFilename());
         byte[] bytes;
         try {
@@ -71,13 +66,16 @@ public class FileService {
         String type = FileTypes.check(name, bytes).orElseThrow(() -> new ApiException(ErrorCode.UNSUPPORTED_TYPE,
                 "UIR takes PNG, JPG, PDF, TXT, LOG, CSV, DOCX, XLSX and ZIP. The content must fit to the name."));
         scanner.check(bytes);
+        if (rows.countWaiting(me.id(), clock.instant().minus(Duration.ofDays(1))) >= MOST_WAITING) {
+            throw broken("You added " + MOST_WAITING + " files in one day that you did not send. Please try again tomorrow.");
+        }
         Attachment row = new Attachment();
         row.setStorageKey(store.save(bytes));
         row.setOriginalName(name);
         row.setContentType(type);
         row.setSizeBytes(bytes.length);
         row.setSha256(Secrets.sha256(bytes));
-        row.setUploadedBy(owner);
+        row.setUploadedBy(users.findById(me.id()).orElseThrow());
         row.setUploadedAt(clock.instant());
         return view(rows.save(row));
     }
@@ -91,34 +89,32 @@ public class FileService {
 
     // ---- attach
 
-    public void attachToTicket(List<Long> fileIds, long userId, Ticket ticket) {
-        attach(fileIds, userId, row -> {
+    /** Only own files, and each one only once. They stay locked until the ticket or the answer is saved. */
+    public List<Attachment> take(List<Long> fileIds, long userId) {
+        if (fileIds == null || fileIds.isEmpty()) {
+            return List.of();
+        }
+        TreeSet<Long> wanted = new TreeSet<>(fileIds);
+        List<Attachment> found = rows.lockWaiting(wanted, userId);
+        if (found.size() != wanted.size()) {
+            throw broken("One of the files is not there any more. Please add it again.");
+        }
+        return found;
+    }
+
+    public void attachToTicket(List<Attachment> files, Ticket ticket) {
+        files.forEach(row -> {
             row.setOwnerType(AttachmentOwner.TICKET);
             row.setTicket(ticket);
         });
     }
 
-    public void attachToQuestion(List<Long> fileIds, long userId, TicketInfoRequest question) {
-        attach(fileIds, userId, row -> {
+    public void attachToQuestion(List<Attachment> files, TicketInfoRequest question) {
+        files.forEach(row -> {
             row.setOwnerType(AttachmentOwner.INFO);
             row.setTicket(question.getTicket());
             row.setInfoRequest(question);
         });
-    }
-
-    /** Only own files, and each one only once. */
-    private void attach(List<Long> fileIds, long userId, Consumer<Attachment> owner) {
-        if (fileIds == null || fileIds.isEmpty()) {
-            return;
-        }
-        TreeSet<Long> wanted = new TreeSet<>(fileIds);
-        // The same lock as for an upload: one file cannot go to two tickets at the same moment.
-        users.lockById(userId).orElseThrow();
-        List<Attachment> found = rows.waiting(wanted, userId);
-        if (found.size() != wanted.size()) {
-            throw broken("One of the files is not there any more. Please add it again.");
-        }
-        found.forEach(owner);
     }
 
     /** Files that are uploaded but not sent, for example of a draft. Others are left out. */

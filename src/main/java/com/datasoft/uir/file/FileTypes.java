@@ -22,6 +22,8 @@ final class FileTypes {
             "txt", TEXT, "log", TEXT, "csv", "text/csv", "docx", WORD, "xlsx", EXCEL, "zip", "application/zip");
 
     private static final int MOST_ZIP_PARTS = 10_000;
+    /** A small file can hold a huge one. Unpacking stops here. */
+    private static final long MOST_UNPACKED = 100_000_000;
     private static final Tika TIKA = new Tika();
 
     private FileTypes() {
@@ -53,11 +55,19 @@ final class FileTypes {
 
     private static boolean hasPart(byte[] bytes, String part) {
         Set<String> names = new HashSet<>();
+        byte[] buffer = new byte[8192];
+        long unpacked = 0;
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
             for (ZipEntry entry = zip.getNextEntry(); entry != null && names.size() < MOST_ZIP_PARTS; entry = zip.getNextEntry()) {
                 names.add(entry.getName());
                 if (names.contains(part) && names.contains("[Content_Types].xml")) {
                     return true;
+                }
+                for (int read = zip.read(buffer); read >= 0; read = zip.read(buffer)) {
+                    unpacked += read;
+                    if (unpacked > MOST_UNPACKED) {
+                        return false;
+                    }
                 }
             }
         } catch (IOException | IllegalArgumentException e) {

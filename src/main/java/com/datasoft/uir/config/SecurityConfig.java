@@ -48,11 +48,12 @@ public class SecurityConfig {
                                 "/api/v1/auth/forgot-password", "/api/v1/auth/tokens/{token}/password", "/api/v1/auth/tokens/{token}/renew").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated()
-                        .requestMatchers("/api/v1/ticket-form", "/api/v1/ticket-drafts", "/api/v1/ticket-drafts/{id}").hasAuthority("TICKET_CREATE")
+                        .requestMatchers("/api/v1/ticket-form", "/api/v1/ticket-drafts", "/api/v1/ticket-drafts/{id}",
+                                "/api/v1/tickets/similar").hasAuthority("TICKET_CREATE")
                         .requestMatchers(HttpMethod.POST, "/api/v1/tickets").hasAuthority("TICKET_CREATE")
                         // Who sees which ticket is decided in TicketAccess, and who may do what in ActionRules.
                         .requestMatchers(HttpMethod.GET, "/api/v1/tickets/{ticketNo}/history").hasAuthority("HISTORY_VIEW")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/tickets", "/api/v1/tickets/similar", "/api/v1/tickets/{ticketNo}",
+                        .requestMatchers(HttpMethod.GET, "/api/v1/tickets", "/api/v1/tickets/{ticketNo}",
                                 "/api/v1/tickets/{ticketNo}/tracking", "/api/v1/tickets/{ticketNo}/choices", "/api/v1/files/{id}").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/tickets/{ticketNo}/actions/{action}", "/api/v1/tickets/{ticketNo}/notes",
                                 "/api/v1/files").authenticated()

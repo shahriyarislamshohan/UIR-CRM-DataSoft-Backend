@@ -62,7 +62,7 @@ public class TicketEvent {
     @Column(name = "visibility", nullable = false)
     private Visibility visibility;
 
-    @Column(name = "public_message", length = 1000)
+    @Column(name = "public_message", columnDefinition = "TEXT")
     private String publicMessage;
 
     @JdbcTypeCode(SqlTypes.JSON)
