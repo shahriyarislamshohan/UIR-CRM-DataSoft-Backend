@@ -2,6 +2,8 @@
 
 Issue tracking between client companies and Datasoft. `backend/` is Java 21 with Spring Boot 4.2. `frontend/` is Angular 22, served by Express.
 
+How to use the system, with pictures for each role: `frontend/user-guide/README.md`, also as a PDF to print or send.
+
 ## Programs
 
 UIR uses its own programs in `%USERPROFILE%\uir-tools`. They are ZIP files, so nothing is installed and no Windows setting changes. Other versions of Java and Node on the computer stay as they are.
@@ -88,6 +90,11 @@ The script loads each new backup into a separate test database, compares every f
 - That web server must not write the addresses `/set-password/...` and `/api/v1/auth/tokens/...` in its log. They have the secret part of a password link.
 - Write the https address in `UIR_BASE_URL`. Then UIR also tells browsers to stay on https (HSTS).
 - Every answer has `X-Request-Id`. The same number is in the log lines of that request.
+- The web server must allow uploads of 25 MB. One file may have 20 MB.
+- On the server, use new passwords and a new `UIR_SECRET_KEY`, never the ones of a developer computer. `openssl rand -hex 32` makes a good key.
+- Give MySQL more memory: set `innodb_buffer_pool_size` in `my.ini` to about half of the memory of the server. The normal value is only 128 MB.
+- Run only one copy of the backend. The live updates and the limits against guessing a password are in the memory of that copy.
+- Each month: run the security scan above, and try a backup with `restore.ps1 -Test`.
 
 ## Ports
 
