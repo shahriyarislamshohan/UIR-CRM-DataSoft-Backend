@@ -98,19 +98,17 @@ public class ChatService {
         if (where == null) {
             return new PageResponse<>(List.of(), paging.page(), paging.size(), 0);
         }
-        // First only the numbers: sorting whole messages would take too long.
-        String newest = "SELECT MAX(m.id) AS id FROM ChatMessage m JOIN m.ticket t WHERE " + where + " GROUP BY t.id, m.channel";
-        TypedQuery<Long> query = em.createQuery(newest + " ORDER BY MAX(m.id) DESC", Long.class);
-        TypedQuery<Long> count = em.createQuery("SELECT COUNT(n.id) FROM (" + newest + ") n", Long.class);
+        // First only the numbers: sorting whole messages would take too long. All of them at once, because counting the chats is as much work as finding them.
+        TypedQuery<Long> query = em.createQuery("SELECT MAX(m.id) FROM ChatMessage m JOIN m.ticket t WHERE " + where + " GROUP BY t.id, m.channel ORDER BY MAX(m.id) DESC", Long.class);
         access.setValues(query, reader);
-        access.setValues(count, reader);
-        List<Long> ids = query.setFirstResult(paging.page() * paging.size()).setMaxResults(paging.size()).getResultList();
+        List<Long> all = query.getResultList();
+        List<Long> ids = all.stream().skip((long) paging.page() * paging.size()).limit(paging.size()).toList();
         List<ChatMessage> last = ids.isEmpty() ? List.of() : em.createQuery("SELECT m FROM ChatMessage m JOIN FETCH m.sender JOIN FETCH m.ticket WHERE m.id IN :ids ORDER BY m.id DESC", ChatMessage.class)
                 .setParameter("ids", ids).getResultList();
         Map<String, Integer> unread = unread(reader, last.stream().map(message -> message.getTicket().getId()).toList());
         ChatAccess.Known known = access.known(last.stream().map(ChatMessage::getTicket).toList());
         return new PageResponse<>(last.stream().map(message -> row(message.getTicket(), message.getChannel(), message, reader, unread, known)).toList(), paging.page(), paging.size(),
-                count.getSingleResult());
+                all.size());
     }
 
     /** Chats with at least one new message. */
@@ -120,10 +118,11 @@ public class ChatService {
         if (where == null) {
             return 0;
         }
-        TypedQuery<Object[]> query = em.createQuery("SELECT DISTINCT t.id, m.channel FROM ChatMessage m JOIN m.ticket t LEFT JOIN ChatReadState r ON r.id.ticketId = t.id AND r.id.channel = m.channel "
-                + "AND r.id.userId = :me WHERE m.sender.id <> :me AND m.id > COALESCE(r.lastReadMessageId, 0) AND " + where, Object[].class).setParameter("me", reader.me().id());
+        // MySQL counts. Otherwise thousands of rows come here only to be counted.
+        TypedQuery<Long> query = em.createQuery("SELECT COUNT(*) FROM (SELECT DISTINCT t.id AS ticketId, m.channel AS channel FROM ChatMessage m JOIN m.ticket t LEFT JOIN ChatReadState r ON r.id.ticketId = t.id AND r.id.channel = m.channel "
+                + "AND r.id.userId = :me WHERE m.sender.id <> :me AND m.id > COALESCE(r.lastReadMessageId, 0) AND " + where + ") x", Long.class).setParameter("me", reader.me().id());
         access.setValues(query, reader);
-        return query.getResultList().size();
+        return query.getSingleResult();
     }
 
     /** All chats of one ticket that this person is in, also without a message, when there is somebody to write to. */

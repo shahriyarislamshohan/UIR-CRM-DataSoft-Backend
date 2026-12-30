@@ -439,8 +439,11 @@ class TicketReads {
         String mine = " WHERE w.developer.id IN :acting AND w.endedAt IS NULL AND ";
         List<TicketAssignment> open = em.createQuery("SELECT w" + withTicket + mine + "w.workStatus <> 'DONE' ORDER BY CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt, t.id",
                 TicketAssignment.class).setParameter("acting", reader.actingIds()).getResultList();
-        List<TicketAssignment> done = em.createQuery("SELECT w" + withTicket + mine + "w.workStatus = 'DONE' ORDER BY t.updatedAt DESC, t.id DESC", TicketAssignment.class)
+        // First only the numbers, as in tickets(): this part grows for ever.
+        List<Long> doneIds = em.createQuery("SELECT w.id FROM TicketAssignment w JOIN w.ticket t" + mine + "w.workStatus = 'DONE' ORDER BY t.updatedAt DESC, t.id DESC", Long.class)
                 .setParameter("acting", reader.actingIds()).setFirstResult(paging.page() * paging.size()).setMaxResults(paging.size()).getResultList();
+        List<TicketAssignment> done = doneIds.isEmpty() ? List.of() : em.createQuery("SELECT w" + withTicket + " WHERE w.id IN :ids ORDER BY t.updatedAt DESC, t.id DESC", TicketAssignment.class)
+                .setParameter("ids", doneIds).getResultList();
         long count = em.createQuery("SELECT COUNT(w) FROM TicketAssignment w JOIN w.ticket t" + mine + "w.workStatus = 'DONE'", Long.class).setParameter("acting", reader.actingIds()).getSingleResult();
         return new MyWork(cards(open.stream().filter(work -> work.getWorkStatus() == WorkStatus.TODO).toList(), reader),
                 cards(open.stream().filter(work -> work.getWorkStatus() != WorkStatus.TODO).toList(), reader),
