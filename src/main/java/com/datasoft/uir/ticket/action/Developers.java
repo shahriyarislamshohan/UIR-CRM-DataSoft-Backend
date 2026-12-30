@@ -87,6 +87,25 @@ class Developers {
         }
     }
 
+    /** Without any name: the client and the Analyzer learn only the status of the ticket (4.4). */
+    static void tellTheOthers(Step step) {
+        Ticket ticket = step.ticket;
+        if (!step.statusChanged()) {
+            return;
+        }
+        if (ticket.getStatus() == TicketStatus.IN_PROGRESS) {
+            step.inform(ticket.getAnalyzer(), "In Progress: " + ticket.getTicketNo());
+            step.inform(ticket.getSupervisor(), "In Progress: " + ticket.getTicketNo());
+            step.inform(ticket.getReporter(), "Work has started: " + ticket.getTicketNo());
+        } else if (ticket.getStatus() == TicketStatus.PLANNED) {
+            step.inform(ticket.getAnalyzer(), "Planned: " + ticket.getTicketNo());
+            step.inform(ticket.getSupervisor(), "Planned: " + ticket.getTicketNo());
+        } else if (ticket.getStatus() == TicketStatus.ON_HOLD) {
+            step.inform(ticket.getAnalyzer(), "On Hold: " + ticket.getTicketNo());
+            step.inform(ticket.getSupervisor(), "On Hold: " + ticket.getTicketNo());
+        }
+    }
+
     static String names(List<AppUser> developers) {
         return developers.stream().map(AppUser::getFullName).collect(Collectors.joining(" and "));
     }

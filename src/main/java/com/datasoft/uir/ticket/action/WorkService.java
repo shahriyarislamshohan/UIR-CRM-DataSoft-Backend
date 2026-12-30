@@ -34,11 +34,11 @@ public class WorkService {
         this.em = em;
     }
 
-    /** developerId is only for the Overall Administrator, when more than one developer works on it. */
-    public void setStatus(Ask ask, WorkStatus status, HoldReason reason, String note, Long developerId) {
+    /** workId is needed only when this person can speak for more than one developer: as administrator, or as backup. */
+    public void setStatus(Ask ask, WorkStatus status, HoldReason reason, String note, Long workId) {
         String text = note == null || note.isBlank() ? null : note.strip();
         runner.act(ask, TicketAction.SET_WORK_STATUS, step -> {
-            TicketAssignment work = work(step, developerId);
+            TicketAssignment work = work(step, workId);
             String name = Step.firstName(work.getDeveloper());
             Ticket ticket = step.ticket;
             boolean checked = ticket.isPmCheckPending();
@@ -81,24 +81,8 @@ public class WorkService {
                 }
                 case TODO -> throw broken("Please choose Working, Pending or Done.");
             }
-            tellTheOthers(step);
+            Developers.tellTheOthers(step);
         });
-    }
-
-    /** Without any name: the client and the Analyzer learn only the status of the ticket (4.4). */
-    private static void tellTheOthers(Step step) {
-        Ticket ticket = step.ticket;
-        if (!step.statusChanged()) {
-            return;
-        }
-        if (ticket.getStatus() == TicketStatus.IN_PROGRESS) {
-            step.inform(ticket.getAnalyzer(), "In Progress: " + ticket.getTicketNo());
-            step.inform(ticket.getSupervisor(), "In Progress: " + ticket.getTicketNo());
-            step.inform(ticket.getReporter(), "Work has started: " + ticket.getTicketNo());
-        } else if (ticket.getStatus() == TicketStatus.ON_HOLD) {
-            step.inform(ticket.getAnalyzer(), "On Hold: " + ticket.getTicketNo());
-            step.inform(ticket.getSupervisor(), "On Hold: " + ticket.getTicketNo());
-        }
     }
 
     private static void needed(String text, String problem) {
@@ -107,15 +91,14 @@ public class WorkService {
         }
     }
 
-    private TicketAssignment work(Step step, Long developerId) {
+    private TicketAssignment work(Step step, Long workId) {
         List<TicketAssignment> all = developers.active(step.ticket);
         if (step.reader.isOverallAdmin()) {
-            return all.stream().filter(work -> developerId == null ? all.size() == 1 : work.getDeveloper().getId().equals(developerId)).findFirst()
+            return all.stream().filter(work -> workId == null ? all.size() == 1 : work.getId().equals(workId)).findFirst()
                     .orElseThrow(() -> broken("Please choose a developer who works on this ticket."));
         }
-        // The own work comes first. Someone who stands in for a colleague may have both.
-        return all.stream().filter(work -> work.getDeveloper().getId().equals(step.actor.getId())).findFirst()
-                .or(() -> all.stream().filter(work -> step.reader.is(work.getDeveloper())).findFirst()).orElseThrow();
+        return step.reader.worksOf(all).stream().filter(work -> workId == null || work.getId().equals(workId)).findFirst()
+                .orElseThrow(() -> broken("You can change only your own work, or the work of a colleague you stand in for."));
     }
 
     /** The PM reads it in the chat with the developers, and in the history. */

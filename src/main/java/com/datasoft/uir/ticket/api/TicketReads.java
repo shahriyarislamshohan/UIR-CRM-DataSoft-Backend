@@ -43,6 +43,7 @@ import com.datasoft.uir.ticket.domain.Priority;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketAction;
 import com.datasoft.uir.ticket.domain.TicketAssignment;
+import com.datasoft.uir.ticket.domain.TicketEvent;
 import com.datasoft.uir.ticket.domain.TicketEventRepository;
 import com.datasoft.uir.ticket.domain.TicketRoute;
 import com.datasoft.uir.ticket.domain.TicketStatus;
@@ -243,7 +244,14 @@ class TicketReads {
 
     private PageResponse<HistoryLine> history(Ticket ticket, Reader reader, PageRequest paging) {
         return PageResponse.of(events.ofTicket(ticket.getId(), kinds(ticket, reader), paging), event -> new HistoryLine(event.getCreatedAt(),
-                People.actor(event.getActor(), event.getActorRole(), ticket, reader), Texts.read(event, reader), event.getFromStatus(), event.getToStatus()));
+                People.actor(event.getActor(), event.getActorRole(), ticket, reader), Texts.read(event, reader), from(event, reader), event.getToStatus()));
+    }
+
+    /** Datasoft must not learn how far the client was before the ticket came (4.4). */
+    private static TicketStatus from(TicketEvent event, Reader reader) {
+        boolean ofDatasoft = !reader.ofClient() && !reader.isOverallAdmin();
+        boolean arrives = event.getAction() == TicketAction.SEND_TO_DATASOFT || event.getAction() == TicketAction.ADMIN_SET_STATUS;
+        return ofDatasoft && arrives ? null : event.getFromStatus();
     }
 
     TrackingView tracking(CurrentUser me, String ticketNo) {
@@ -341,12 +349,13 @@ class TicketReads {
             throw new ApiException(ErrorCode.FORBIDDEN, "Only developers have a board.");
         }
         Reader reader = access.reader(me);
-        String mine = " FROM TicketAssignment w JOIN w.ticket t WHERE w.developer.id IN :acting AND w.endedAt IS NULL AND ";
-        List<TicketAssignment> open = em.createQuery("SELECT w" + mine + "w.workStatus <> 'DONE' ORDER BY CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt, t.id",
+        String withTicket = " FROM TicketAssignment w JOIN FETCH w.developer JOIN FETCH w.ticket t JOIN FETCH t.client JOIN FETCH t.clientProduct LEFT JOIN FETCH t.pm";
+        String mine = " WHERE w.developer.id IN :acting AND w.endedAt IS NULL AND ";
+        List<TicketAssignment> open = em.createQuery("SELECT w" + withTicket + mine + "w.workStatus <> 'DONE' ORDER BY CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt, t.id",
                 TicketAssignment.class).setParameter("acting", reader.actingIds()).getResultList();
-        List<TicketAssignment> done = em.createQuery("SELECT w" + mine + "w.workStatus = 'DONE' ORDER BY t.updatedAt DESC, t.id DESC", TicketAssignment.class)
+        List<TicketAssignment> done = em.createQuery("SELECT w" + withTicket + mine + "w.workStatus = 'DONE' ORDER BY t.updatedAt DESC, t.id DESC", TicketAssignment.class)
                 .setParameter("acting", reader.actingIds()).setFirstResult(paging.page() * paging.size()).setMaxResults(paging.size()).getResultList();
-        long count = em.createQuery("SELECT COUNT(w)" + mine + "w.workStatus = 'DONE'", Long.class).setParameter("acting", reader.actingIds()).getSingleResult();
+        long count = em.createQuery("SELECT COUNT(w) FROM TicketAssignment w JOIN w.ticket t" + mine + "w.workStatus = 'DONE'", Long.class).setParameter("acting", reader.actingIds()).getSingleResult();
         return new MyWork(cards(open.stream().filter(work -> work.getWorkStatus() == WorkStatus.TODO).toList(), reader),
                 cards(open.stream().filter(work -> work.getWorkStatus() != WorkStatus.TODO).toList(), reader),
                 new PageResponse<>(cards(done, reader), paging.page(), paging.size(), count));
@@ -356,7 +365,7 @@ class TicketReads {
         List<TicketRow> rows = rows(works.stream().map(TicketAssignment::getTicket).toList(), reader, clock.instant());
         List<BoardCard> cards = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
-            cards.add(new BoardCard(rows.get(i), works.get(i).getPendingReasonCode()));
+            cards.add(new BoardCard(rows.get(i), works.get(i).getPendingReasonCode(), !works.get(i).getDeveloper().getId().equals(reader.me().id())));
         }
         return cards;
     }

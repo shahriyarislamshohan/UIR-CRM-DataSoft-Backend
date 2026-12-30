@@ -170,7 +170,7 @@ public class ActionRules {
         rule(TicketAction.ROUTE_TO_GENERAL, Who.ANALYZER, "TICKET_ANALYZE", arrived, ActionRules::withTheAnalyzer);
         rule(TicketAction.ASK_CLIENT, Who.ANALYZER, "TICKET_ANALYZE", EnumSet.of(WITH_DATASOFT, PLANNED, IN_PROGRESS, ON_HOLD), ActionRules::atDatasoft);
         rule(TicketAction.RETURN, Who.ANALYZER, "TICKET_ANALYZE", arrived, facts -> withTheAnalyzer(facts) && !facts.decidedFor(ProblemOwner.DATASOFT));
-        rule(TicketAction.PLAN, Who.PM, "TICKET_PLAN", arrived, ActionRules::atDatasoft);
+        rule(TicketAction.PLAN, Who.PM, "TICKET_PLAN", arrived, ActionRules::withThePm);
         Set<TicketStatus> open = EnumSet.of(PLANNED, IN_PROGRESS, ON_HOLD);
         rule(TicketAction.PM_SEND_BACK, Who.PM, "TICKET_PLAN", EnumSet.of(WITH_DATASOFT, PLANNED, IN_PROGRESS, ON_HOLD), ActionRules::withThePm);
         rule(TicketAction.CHANGE_ASSIGNEES, Who.PM, "TICKET_PLAN", open, ActionRules::withThePm);

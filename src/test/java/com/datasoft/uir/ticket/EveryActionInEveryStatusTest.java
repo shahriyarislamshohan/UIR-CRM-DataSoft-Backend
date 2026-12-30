@@ -240,6 +240,48 @@ class EveryActionInEveryStatusTest extends TicketFlow {
         }
     }
 
+    /** The same for the tickets that Datasoft has. */
+    @Test
+    void thePageOfDatasoftGetsOnlyTheButtonsThatWork() throws Exception {
+        for (Place place : List.of(Place.DATASOFT, Place.PM, Place.GENERAL)) {
+            Line example = new Line(Role.PROJECT_MANAGER, EnumSet.noneOf(TicketStatus.class), "", place);
+            for (TicketStatus status : TicketStatus.values()) {
+                for (boolean mustCheck : new boolean[] {false, true}) {
+                    String ticketNo = ticketIn(status, false);
+                    place(ticketNo, example, mustCheck ? TicketAction.APPROVE_FIX : TicketAction.PLAN, status);
+                    for (Role role : browsers.keySet()) {
+                        if (!sees(role, example)) {
+                            continue;
+                        }
+                        List<String> expected = plan.entrySet().stream().filter(line -> fits(line.getKey(), line.getValue(), place, mustCheck))
+                                .filter(line -> (mainRole(line.getKey(), line.getValue(), place) == role || role == Role.OVERALL_ADMIN) && line.getValue().from().contains(status))
+                                .map(line -> line.getKey().name()).toList();
+                        List<String> found = new ArrayList<>();
+                        ticket(browsers.get(role), ticketNo).path("availableActions").forEach(action -> found.add(action.asString()));
+                        found.remove("ADD_NOTE");
+                        assertThat(found).as(place + " " + status + " for " + role + (mustCheck ? ", the PM must check" : "")).containsExactlyInAnyOrderElementsOf(expected);
+                    }
+                }
+            }
+        }
+    }
+
+    private static Role mainRole(TicketAction action, Line line, Place place) {
+        return action == TicketAction.CHANGE_DEADLINE && place == Place.GENERAL ? Role.DATASOFT_ADMIN : line.who();
+    }
+
+    /** Which actions of the plan are for a ticket at this place. */
+    private static boolean fits(TicketAction action, Line line, Place place, boolean mustCheck) {
+        return switch (action) {
+            case REASSIGN_SUPERVISOR, REASSIGN_ANALYZER, ADMIN_SET_STATUS, ASK_CLIENT, ANSWER_CLIENT -> true;
+            case CHANGE_DEADLINE -> true;
+            // Nobody has it yet, so the Analyzer decides.
+            case ROUTE_TO_PM, ROUTE_TO_GENERAL, RETURN -> place != Place.PM;
+            case APPROVE_FIX, REJECT_FIX -> place == Place.PM && mustCheck;
+            default -> line.place() == place;
+        };
+    }
+
     /** ON_HOLD is used by both sides. When Datasoft has the ticket, nobody inside may act (5.1). */
     @Test
     void insideActionsNeedTheInsideRoute() throws Exception {

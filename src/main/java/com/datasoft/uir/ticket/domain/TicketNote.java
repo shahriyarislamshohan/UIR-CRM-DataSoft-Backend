@@ -41,6 +41,12 @@ public class TicketNote {
     @JoinColumn(name = "author_id", nullable = false)
     private AppUser author;
 
+    /** The role at that moment. The person can get another one later. */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "author_role", nullable = false)
+    private ActorRole authorRole;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -78,6 +84,11 @@ public class TicketNote {
 
     public void setAuthor(AppUser author) {
         this.author = author;
+        this.authorRole = ActorRole.of(author.getRole());
+    }
+
+    public ActorRole getAuthorRole() {
+        return authorRole;
     }
 
     public Instant getCreatedAt() {

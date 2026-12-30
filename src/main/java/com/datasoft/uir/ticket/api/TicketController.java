@@ -300,8 +300,8 @@ public class TicketController {
     record ConfirmProposalRequest(@NotNull Long expectedVersion, @Size(max = 1000) String adminReason) {
     }
 
-    /** pendingReason is set while the developer waits. */
-    record BoardCard(@NotNull TicketRow ticket, HoldReason pendingReason) {
+    /** pendingReason is set while the developer waits. forColleague: the work of someone on leave. */
+    record BoardCard(@NotNull TicketRow ticket, HoldReason pendingReason, boolean forColleague) {
     }
 
     record MyWork(List<BoardCard> todo, List<BoardCard> working, @NotNull PageResponse<BoardCard> done) {

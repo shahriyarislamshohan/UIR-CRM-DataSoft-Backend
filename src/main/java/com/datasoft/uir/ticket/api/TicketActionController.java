@@ -230,7 +230,7 @@ public class TicketActionController {
     @PostMapping("/tickets/{ticketNo}/actions/set-work-status")
     TicketView setWorkStatus(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody SetWorkStatusRequest request) {
         work.setStatus(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.workStatus(), request.pendingReason(), request.note(),
-                request.developerId());
+                request.workId());
         return reads.afterAction(me, ticketNo);
     }
 
@@ -403,9 +403,9 @@ public class TicketActionController {
             @Size(max = 1000) String adminReason) {
     }
 
-    /** developerId is only for the Overall Administrator, when more than one developer works on the ticket. */
+    /** workId is needed only for someone who can speak for more than one developer of the ticket: the Overall Administrator, or a backup. */
     record SetWorkStatusRequest(@NotNull Long expectedVersion, @NotNull WorkStatus workStatus, HoldReason pendingReason,
-            @Size(max = 1000) String note, Long developerId, @Size(max = 1000) String adminReason) {
+            @Size(max = 1000) String note, Long workId, @Size(max = 1000) String adminReason) {
     }
 
     record AskPmForHelpRequest(@NotNull Long expectedVersion, @NotBlank @Size(max = 5000) String text,

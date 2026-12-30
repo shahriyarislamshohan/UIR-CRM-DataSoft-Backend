@@ -18,5 +18,9 @@ public record DeveloperTicketView(@NotNull String ticketNo, @NotNull String titl
         @NotNull String reporterName, List<FileView> files, List<Question> questions, HoldReason holdReason,
         String solutionNote, CloseReason closeReason, String linkedTicketNo, Rating rating, List<Note> notes,
         String datasoftSummary, String pmName, @NotNull WorkStatus myWorkStatus, HoldReason myPendingReason, String myPendingNote,
-        String myDoneNote, boolean othersWorkOnIt, List<TicketAction> availableActions) implements TicketView {
+        String myDoneNote, List<OwnWork> myWorks, boolean othersWorkOnIt, List<TicketAction> availableActions) implements TicketView {
+
+    /** The own work first, then the work of people on leave who have this person as backup. Without names. */
+    public record OwnWork(long workId, boolean forColleague, @NotNull WorkStatus workStatus) {
+    }
 }

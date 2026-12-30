@@ -448,11 +448,15 @@
           "pendingReason" : {
             "$ref" : "#/components/schemas/HoldReason"
           },
+          "workId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "workStatus" : {
             "$ref" : "#/components/schemas/WorkStatus"
           }
         },
-        "required" : [ "developerId", "fullName", "workStatus" ],
+        "required" : [ "developerId", "fullName", "workId", "workStatus" ],
         "type" : "object"
       },
       "AuditLogRow" : {
@@ -502,6 +506,9 @@
       },
       "BoardCard" : {
         "properties" : {
+          "forColleague" : {
+            "type" : "boolean"
+          },
           "pendingReason" : {
             "$ref" : "#/components/schemas/HoldReason"
           },
@@ -509,7 +516,7 @@
             "$ref" : "#/components/schemas/TicketRow"
           }
         },
-        "required" : [ "ticket" ],
+        "required" : [ "forColleague", "ticket" ],
         "type" : "object"
       },
       "ChangeAssigneesRequest" : {
@@ -1554,6 +1561,12 @@
             "myWorkStatus" : {
               "$ref" : "#/components/schemas/WorkStatus"
             },
+            "myWorks" : {
+              "items" : {
+                "$ref" : "#/components/schemas/OwnWork"
+              },
+              "type" : "array"
+            },
             "nearDeadline" : {
               "type" : "boolean"
             },
@@ -1623,7 +1636,7 @@
           },
           "type" : "object"
         } ],
-        "required" : [ "availableActions", "clientName", "clockStopped", "description", "files", "late", "myWorkStatus", "nearDeadline", "notes", "othersWorkOnIt", "priority", "priorityIsFinal", "product", "questions", "reportedUrgency", "reporterName", "status", "submittedAt", "ticketNo", "title", "version", "withNow" ]
+        "required" : [ "availableActions", "clientName", "clockStopped", "description", "files", "late", "myWorkStatus", "myWorks", "nearDeadline", "notes", "othersWorkOnIt", "priority", "priorityIsFinal", "product", "questions", "reportedUrgency", "reporterName", "status", "submittedAt", "ticketNo", "title", "version", "withNow" ]
       },
       "DeveloperWorkload" : {
         "properties" : {
@@ -2461,6 +2474,22 @@
           }
         },
         "required" : [ "openTickets", "pmName" ],
+        "type" : "object"
+      },
+      "OwnWork" : {
+        "properties" : {
+          "forColleague" : {
+            "type" : "boolean"
+          },
+          "workId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "workStatus" : {
+            "$ref" : "#/components/schemas/WorkStatus"
+          }
+        },
+        "required" : [ "forColleague", "workId", "workStatus" ],
         "type" : "object"
       },
       "PageResponseAuditLogRow" : {
@@ -3773,10 +3802,6 @@
             "minLength" : 0,
             "type" : "string"
           },
-          "developerId" : {
-            "format" : "int64",
-            "type" : "integer"
-          },
           "expectedVersion" : {
             "format" : "int64",
             "type" : "integer"
@@ -3788,6 +3813,10 @@
           },
           "pendingReason" : {
             "$ref" : "#/components/schemas/HoldReason"
+          },
+          "workId" : {
+            "format" : "int64",
+            "type" : "integer"
           },
           "workStatus" : {
             "$ref" : "#/components/schemas/WorkStatus"

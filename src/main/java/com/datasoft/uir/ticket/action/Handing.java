@@ -117,17 +117,30 @@ class Handing {
     /** The ticket is with the Analyzer of the client. The caller checked that Datasoft can take it (5.4). */
     void arrive(Step step) {
         Ticket ticket = step.ticket;
-        AppUser main = coverage.mainAnalyzer(ticket.getClient().getId()).orElseThrow();
-        long analyzerId = users.backupOnLeave(main.getId(), backups.today()).orElse(main).getId();
-        AppUser analyzer = users.hold(analyzerId).orElseThrow(() -> broken("The Analyzer was turned off a moment ago. Please try again."));
+        // It was at Datasoft already, so the day of arrival and the Analyzer stay, also when it was given to another one.
+        boolean known = ticket.getRoute() != TicketRoute.INTERNAL && ticket.getSentToDatasoftAt() != null;
+        AppUser analyzer = known ? stillAnalyzer(ticket).orElseGet(() -> mainAnalyzer(ticket)) : mainAnalyzer(ticket);
         ticket.setRoute(TicketRoute.DATASOFT_DEV);
         step.moveTo(TicketStatus.WITH_DATASOFT);
-        ticket.setSentToDatasoftAt(step.now);
+        if (!known) {
+            ticket.setSentToDatasoftAt(step.now);
+        }
         ticket.setAnalyzer(analyzer);
         clearDatasoftPeople(ticket);
         // Work from inside the office is private, also when the ticket comes to Datasoft later (4.4).
         deadlines.cancel(ticket, step.now);
         ticket.setSolutionNote(null);
+    }
+
+    private Optional<AppUser> stillAnalyzer(Ticket ticket) {
+        return coverage.analyzers(ticket.getClient().getId()).stream().filter(one -> one.getId().equals(ticket.getAnalyzer().getId())).findFirst()
+                .flatMap(one -> users.hold(one.getId()));
+    }
+
+    private AppUser mainAnalyzer(Ticket ticket) {
+        AppUser main = coverage.mainAnalyzer(ticket.getClient().getId()).orElseThrow();
+        long id = users.backupOnLeave(main.getId(), backups.today()).orElse(main).getId();
+        return users.hold(id).orElseThrow(() -> broken("The Analyzer was turned off a moment ago. Please try again."));
     }
 
     /** A request without coding. UIR fills in the deadline. */

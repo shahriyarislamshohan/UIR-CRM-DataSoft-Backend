@@ -26,6 +26,7 @@ import com.datasoft.uir.ticket.domain.TicketAssignment;
 import com.datasoft.uir.ticket.domain.TicketAssignmentRepository;
 import com.datasoft.uir.ticket.domain.TicketInfoRequest;
 import com.datasoft.uir.ticket.domain.TicketInfoRequestRepository;
+import com.datasoft.uir.ticket.domain.TicketNote;
 import com.datasoft.uir.ticket.domain.TicketNoteRepository;
 import com.datasoft.uir.ticket.domain.TicketReturn;
 import com.datasoft.uir.ticket.domain.TicketReturnRepository;
@@ -173,7 +174,7 @@ class TicketViewMapper {
     }
 
     private List<PmTicketView.Assignee> assignees(Ticket ticket) {
-        return assignments.active(ticket.getId()).stream().map(row -> new PmTicketView.Assignee(row.getDeveloper().getId(), row.getDeveloper().getFullName(),
+        return assignments.active(ticket.getId()).stream().map(row -> new PmTicketView.Assignee(row.getId(), row.getDeveloper().getId(), row.getDeveloper().getFullName(),
                 row.getWorkStatus(), row.getPendingReasonCode(), row.getPendingNote(), row.getDoneNote(), row.getAssignedAt())).toList();
     }
 
@@ -189,27 +190,33 @@ class TicketViewMapper {
     private DeveloperTicketView forDeveloper(Ticket ticket, Reader reader) {
         Common c = common(ticket);
         List<TicketAssignment> all = assignments.active(ticket.getId());
-        TicketAssignment mine = all.stream().filter(row -> reader.is(row.getDeveloper())).findFirst().orElseThrow();
+        List<TicketAssignment> works = reader.worksOf(all);
+        TicketAssignment mine = works.getFirst();
         return new DeveloperTicketView(ticket.getTicketNo(), ticket.getTitle(), ticket.getClientProduct().getName(), ticket.getClient().getName(), ticket.getStatus(),
                 c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
                 withNow(People.withNow(ticket, false, c.adminsDecide(), reader), List.of(mine.getDeveloper().getFullName())), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(false, true), ticket.getHoldReasonCode(), solutionForDatasoft(ticket), ticket.getCloseReason(), linkedForDatasoft(ticket), null,
                 ownNotes(ticket, reader), ticket.getDatasoftSummary(), name(ticket.getPm()), mine.getWorkStatus(), mine.getPendingReasonCode(),
-                mine.getPendingNote(), mine.getDoneNote(), all.size() > 1, rules.available(reader, ticket));
+                mine.getPendingNote(), mine.getDoneNote(),
+                works.stream().map(row -> new DeveloperTicketView.OwnWork(row.getId(), !row.getDeveloper().getId().equals(reader.me().id()), row.getWorkStatus())).toList(),
+                all.size() > 1, rules.available(reader, ticket));
     }
 
     /** Notes of the PM team: only the own ones and those of the PM. Notes of other developers would show their names (4.4). */
     private List<Note> ownNotes(Ticket ticket, Reader reader) {
         return notes.ofTicket(ticket.getId(), List.of(Visibility.DATASOFT, Visibility.PM_TEAM, Visibility.BOTH)).stream()
-                .filter(note -> note.getVisibility() != Visibility.PM_TEAM || note.getAuthor().getRole() != Role.DEVELOPER || reader.is(note.getAuthor()))
-                .map(note -> new Note(note.getId(), People.actor(note.getAuthor(), ActorRole.of(note.getAuthor().getRole()), ticket, reader), note.getBody(), note.getCreatedAt()))
-                .toList();
+                .filter(note -> note.getVisibility() != Visibility.PM_TEAM || note.getAuthorRole() != ActorRole.DEVELOPER || reader.is(note.getAuthor()))
+                .map(note -> note(note, ticket, reader)).toList();
     }
 
     private List<Note> notes(Ticket ticket, Reader reader, Visibility... kinds) {
         return notes.ofTicket(ticket.getId(), List.of(kinds)).stream()
-                .map(note -> new Note(note.getId(), People.actor(note.getAuthor(), ActorRole.of(note.getAuthor().getRole()), ticket, reader), note.getBody(), note.getCreatedAt())).toList();
+                .map(note -> note(note, ticket, reader)).toList();
+    }
+
+    private static Note note(TicketNote note, Ticket ticket, Reader reader) {
+        return new Note(note.getId(), People.actor(note.getAuthor(), note.getAuthorRole(), ticket, reader), note.getBody(), note.getCreatedAt());
     }
 
     private static String name(AppUser user) {

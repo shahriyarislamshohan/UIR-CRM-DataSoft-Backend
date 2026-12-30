@@ -36,6 +36,11 @@ public class Coverage {
         return teams(clientId, clientProductId).stream().filter(TeamOfClient::coversProduct).findFirst();
     }
 
+    /** Active Analyzers of the client, the main one first. */
+    public List<AppUser> analyzers(long clientId) {
+        return analyzers.active(clientId);
+    }
+
     public Optional<AppUser> mainAnalyzer(long clientId) {
         return analyzers.ofClient(clientId, true).stream().findFirst();
     }

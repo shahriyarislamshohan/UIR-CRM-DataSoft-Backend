@@ -84,6 +84,11 @@ class WorkTest extends TicketFlow {
         return jdbc.sql("SELECT title FROM notification WHERE user_id = ? ORDER BY id").param(user.getId()).query(String.class).list();
     }
 
+    private long workOf(String ticketNo, AppUser user) {
+        return jdbc.sql("SELECT a.id FROM ticket_assignment a JOIN ticket t ON t.id = a.ticket_id WHERE t.ticket_no = ? AND a.developer_id = ? AND a.ended_at IS NULL")
+                .params(ticketNo, user.getId()).query(Long.class).single();
+    }
+
     private String deadlines(String ticketNo) {
         return String.join(",", jdbc.sql("SELECT d.state FROM ticket_deadline d JOIN ticket t ON t.id = d.ticket_id WHERE t.ticket_no = ? ORDER BY d.cycle_no")
                 .param(ticketNo).query(String.class).list());
@@ -163,6 +168,8 @@ class WorkTest extends TicketFlow {
         rakib.get("/tickets/" + ticketNo).andExpect(status().isNotFound());
         logIn(second).get("/tickets/" + ticketNo).andExpect(status().isOk());
         assertThat(titles(developer)).contains("You do not have to work on this any more: " + ticketNo);
+        // The status changed, so the others are told, as after a step of a developer.
+        assertThat(titles(supervisor)).endsWith("In Progress: " + ticketNo, "Planned: " + ticketNo);
         // The client reads that something changed, never who.
         boss.get("/tickets/" + ticketNo + "/history").andExpect(jsonPath("$.items[0].message").value("Changed the developer"));
         // Back again: the same person a second time.
@@ -294,6 +301,43 @@ class WorkTest extends TicketFlow {
         arif.get("/tickets/" + ticketNo + "/history").andExpect(jsonPath("$.items[0].actorName").value(second.getFullName()));
     }
 
+    /** The backup has own work on the same ticket. Both must be possible, or the ticket is never done. */
+    @Test
+    void aBackupWithOwnWorkOnTheTicketChoosesWhichWork() throws Exception {
+        String ticketNo = planned(developer, second);
+        work(rakib, ticketNo, "PENDING", ",\"pendingReason\":\"OTHER\",\"note\":\"n\"").andExpect(status().isOk());
+        jdbc.sql("UPDATE app_user SET backup_user_id = ? WHERE id = ?").params(second.getId(), developer.getId()).update();
+        jdbc.sql("INSERT INTO user_leave (user_id, start_date, end_date) VALUES (?, '2026-12-30', '2026-12-31')").param(developer.getId()).update();
+        Browser mehedi = logIn(second);
+        mehedi.get("/tickets/" + ticketNo).andExpect(jsonPath("$.myWorkStatus").value("TODO")).andExpect(jsonPath("$.myWorks", hasSize(2)))
+                .andExpect(jsonPath("$.myWorks[0].forColleague").value(false)).andExpect(jsonPath("$.myWorks[1].workStatus").value("PENDING"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString(developer.getFullName()))));
+        mehedi.get("/my-work").andExpect(jsonPath("$.todo[0].forColleague").value(false)).andExpect(jsonPath("$.working[0].forColleague").value(true));
+        work(mehedi, ticketNo, "DONE", ",\"note\":\"mine\"").andExpect(jsonPath("$.myWorkStatus").value("DONE"));
+        work(mehedi, ticketNo, "DONE", ",\"note\":\"for the colleague\",\"workId\":" + workOf(ticketNo, developer)).andExpect(jsonPath("$.myWorks[1].workStatus").value("DONE"));
+        assertThat(column(ticketNo, "pm_check_pending")).isEqualTo("1");
+    }
+
+    @Test
+    void aFixGoesBackOnlyToSomeoneWhoCanWork() throws Exception {
+        String ticketNo = planned(developer, second);
+        work(rakib, ticketNo, "DONE", ",\"note\":\"n\"");
+        work(logIn(second), ticketNo, "DONE", ",\"note\":\"n\"");
+        kamrul.post("/users/" + developer.getId() + "/deactivate", "{}").andExpect(status().isNoContent());
+        act(arif, ticketNo, "reject-fix", "\"note\":\"Again\"," + ids(developer)).andExpect(status().is(422)).andExpect(jsonPath("$.detail").value(containsString("turned off")));
+        act(arif, ticketNo, "reject-fix", "\"note\":\"Again\"," + ids(second)).andExpect(status().isOk());
+    }
+
+    /** The role can change later. The old note must stay without a name. */
+    @Test
+    void anOldNoteOfADeveloperStaysWithoutAName() throws Exception {
+        String ticketNo = planned(developer);
+        rakib.post("/tickets/" + ticketNo + "/notes", "{\"expectedVersion\":" + version(ticketNo) + ",\"visibility\":\"DATASOFT\",\"text\":\"Seen before\"}").andExpect(status().isOk());
+        jdbc.sql("UPDATE app_user SET role = 'ISSUE_ANALYZER' WHERE id = ?").param(developer.getId()).update();
+        sadia.get("/tickets/" + ticketNo).andExpect(content().string(containsString("Seen before")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString(developer.getFullName()))));
+    }
+
     @Test
     void whenADeveloperIsTurnedOffThePmIsTold() throws Exception {
         String ticketNo = planned(developer);
@@ -387,6 +431,30 @@ class WorkTest extends TicketFlow {
         act(shamima, ticketNo, "admin-set-status", "\"holder\":\"ISSUE_ANALYZER\",\"adminReason\":\"It is ours\"").andExpect(status().isOk());
         assertThat(column(ticketNo, "CONCAT_WS('-', solved_at, auto_close_at, close_remind_at, internal_solver_id, solution_note, sent_to_datasoft_at IS NOT NULL)")).isEqualTo("1");
         sadia.get("/tickets/" + ticketNo).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.not(containsString("Secret"))));
+        // Also not how far the client was.
+        sadia.get("/tickets/" + ticketNo + "/history").andExpect(jsonPath("$.items[0].toStatus").value("WITH_DATASOFT")).andExpect(content().string(org.hamcrest.Matchers.not(containsString("SOLVED"))));
+        boss.get("/tickets/" + ticketNo + "/history").andExpect(jsonPath("$.items[0].fromStatus").value("SOLVED"));
+    }
+
+    /** Moving it inside Datasoft must not look like a new ticket. */
+    @Test
+    void aMovedTicketKeepsItsAnalyzerAndTheDayItCame() throws Exception {
+        Browser shamima = logIn(person(Role.OVERALL_ADMIN, null));
+        String ticketNo = general();
+        AppUser lamia = person(Role.ISSUE_ANALYZER, null);
+        jdbc.sql("INSERT INTO client_analyzer (client_id, analyzer_id, is_primary) VALUES (?, ?, FALSE)").params(client.getId(), lamia.getId()).update();
+        act(kamrul, ticketNo, "reassign-analyzer", "\"analyzerId\":" + lamia.getId()).andExpect(status().isOk());
+        String came = column(ticketNo, "sent_to_datasoft_at");
+        clock.forward(Duration.ofMinutes(20));
+        act(shamima, ticketNo, "admin-set-status", "\"holder\":\"PROJECT_MANAGER\",\"adminReason\":\"x\"").andExpect(jsonPath("$.analyzerName").value(lamia.getFullName()));
+        assertThat(column(ticketNo, "sent_to_datasoft_at")).isEqualTo(came);
+        assertThat(titles(lamia)).last().isEqualTo("The administrator moved " + ticketNo);
+        // An Analyzer who does not work for this client any more loses it, and both are told.
+        jdbc.sql("DELETE FROM client_analyzer WHERE analyzer_id = ?").param(lamia.getId()).update();
+        act(shamima, ticketNo, "admin-set-status", "\"holder\":\"ISSUE_ANALYZER\",\"adminReason\":\"x\"").andExpect(jsonPath("$.analyzerName").value(analyzer.getFullName()));
+        assertThat(titles(lamia)).last().isEqualTo(ticketNo + " is passed to " + analyzer.getFullName());
+        act(shamima, ticketNo, "admin-set-status", "\"holder\":\"CLIENT_SUPERVISOR\",\"adminReason\":\"x\"").andExpect(status().isOk());
+        assertThat(titles(analyzer)).last().isEqualTo("The client solves it: " + ticketNo);
     }
 
     /** During a dispute it would decide without the other side (D9). */
@@ -405,9 +473,10 @@ class WorkTest extends TicketFlow {
         Browser shamima = logIn(person(Role.OVERALL_ADMIN, null));
         String ticketNo = planned(developer, second);
         work(shamima, ticketNo, "WORKING", ",\"adminReason\":\"By phone\"").andExpect(status().is(422));
-        work(shamima, ticketNo, "WORKING", ",\"adminReason\":\"By phone\",\"developerId\":" + second.getId()).andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+        work(shamima, ticketNo, "WORKING", ",\"adminReason\":\"By phone\",\"workId\":" + workOf(ticketNo, second)).andExpect(jsonPath("$.status").value("IN_PROGRESS"));
         // A developer cannot speak for another one.
-        work(rakib, ticketNo, "DONE", ",\"note\":\"n\",\"developerId\":" + second.getId()).andExpect(status().isOk()).andExpect(jsonPath("$.myWorkStatus").value("DONE"));
+        work(rakib, ticketNo, "DONE", ",\"note\":\"n\",\"workId\":" + workOf(ticketNo, second)).andExpect(status().is(422));
+        work(rakib, ticketNo, "DONE", ",\"note\":\"n\"").andExpect(status().isOk()).andExpect(jsonPath("$.myWorkStatus").value("DONE"));
         assertThat(jdbc.sql("SELECT work_status FROM ticket_assignment WHERE developer_id = ?").param(second.getId()).query(String.class).single()).isEqualTo("WORKING");
     }
 }

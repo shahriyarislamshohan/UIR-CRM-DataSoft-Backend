@@ -13,6 +13,7 @@ import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.ticket.domain.Visibility;
 import com.datasoft.uir.ticket.domain.WorkStatus;
 import com.datasoft.uir.user.AppUser;
+import com.datasoft.uir.user.UserStatus;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -72,6 +73,7 @@ public class PlanService {
             developers.updateTicket(step);
             step.history(step.changedForAll(), new Texts("Changed the developer", null, null, "Gave the work to " + Developers.names(chosen)));
             added.forEach(developer -> step.needs(developer, Step.firstName(step.actor) + " gave you " + ticket.getTicketNo(), ticket.getPriority() == Priority.CRITICAL));
+            Developers.tellTheOthers(step);
         });
     }
 
@@ -116,6 +118,9 @@ public class PlanService {
             List<TicketAssignment> chosen = developers.active(step.ticket).stream().filter(work -> developerIds.contains(work.getDeveloper().getId())).toList();
             if (chosen.size() != new HashSet<>(developerIds).size()) {
                 throw broken("Please choose only developers who work on this ticket.");
+            }
+            if (chosen.stream().anyMatch(work -> work.getDeveloper().getStatus() != UserStatus.ACTIVE)) {
+                throw broken("The account of this developer is turned off. Please change the developer first.");
             }
             chosen.forEach(work -> {
                 work.setWorkStatus(WorkStatus.WORKING);

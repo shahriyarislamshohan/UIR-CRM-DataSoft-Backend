@@ -99,6 +99,7 @@ public class CorrectionService {
                     throw problem;
                 }
             }
+            AppUser before = ticket.getRoute() == TicketRoute.INTERNAL ? null : ticket.getAnalyzer();
             handing.stopWork(step, "The ticket was moved: " + ticket.getTicketNo());
             handing.clearTheInside(step);
             if (ticket.getReviewedAt() == null) {
@@ -109,6 +110,7 @@ public class CorrectionService {
                 ticket.setRoute(TicketRoute.INTERNAL);
                 step.moveTo(TicketStatus.IN_REVIEW);
                 step.needs(ticket.getSupervisor(), title);
+                step.inform(before, "The client solves it: " + ticket.getTicketNo());
             } else {
                 handing.arrive(step);
                 switch (holder) {
@@ -117,14 +119,27 @@ public class CorrectionService {
                     default -> step.needs(ticket.getAnalyzer(), title);
                 }
                 step.inform(ticket.getSupervisor(), "With Datasoft: " + ticket.getTicketNo());
+                tellAnalyzers(step, before, holder);
             }
             step.history(Visibility.BOTH, Texts.all("Moved the ticket to the " + Role.valueOf(holder.name()).label()));
         });
     }
 
+    private static void tellAnalyzers(Step step, AppUser before, Holder holder) {
+        AppUser now = step.ticket.getAnalyzer();
+        if (before != null && !before.getId().equals(now.getId())) {
+            step.inform(before, step.ticket.getTicketNo() + " is passed to " + now.getFullName());
+        }
+        if (holder != Holder.ISSUE_ANALYZER) {
+            step.inform(now, "The administrator moved " + step.ticket.getTicketNo());
+        }
+    }
+
     private AppUser someAdministrator() {
         List<AppUser> all = users.others(0, Role.DATASOFT_ADMIN, null, UserStatus.ACTIVE);
         return all.stream().filter(user -> !handing.isOnLeave(user)).findFirst().or(() -> all.stream().findFirst())
+                // Someone could turn this account off at the same moment.
+                .flatMap(user -> users.hold(user.getId())).filter(user -> user.getStatus() == UserStatus.ACTIVE)
                 .orElseThrow(() -> broken("There is no active Datasoft Administrator."));
     }
 }
