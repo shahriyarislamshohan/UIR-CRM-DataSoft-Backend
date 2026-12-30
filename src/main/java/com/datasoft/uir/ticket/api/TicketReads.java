@@ -82,6 +82,8 @@ import org.springframework.transaction.annotation.Transactional;
 class TicketReads {
 
     private static final int SHOWN_UPDATES = 50;
+    private static final String LATE =
+            "EXISTS (SELECT 1 FROM TicketDeadline l WHERE l.ticket.id = t.id AND l.state = 'ACTIVE' AND l.dueAt < COALESCE(l.pausedAt, :now))";
 
     private final TicketAccess access;
     private final TicketViewMapper mapper;
@@ -173,8 +175,7 @@ class TicketReads {
         }
         if (filter.late() != null) {
             where.append(filter.late() ? " AND " : " AND NOT ")
-                    .append("EXISTS (SELECT 1 FROM TicketDeadline l WHERE l.ticket.id = t.id AND l.state = 'ACTIVE' AND l.dueAt < COALESCE(l.pausedAt, :now))");
-            values.put("now", now);
+                    .append(LATE);
         }
         if (filter.general() != null) {
             where.append(filter.general() ? " AND t.route = 'DATASOFT_GENERAL'" : " AND t.route <> 'DATASOFT_GENERAL'");
@@ -186,6 +187,9 @@ class TicketReads {
         for (TypedQuery<?> each : List.of(query, count)) {
             TicketAccess.setValues(each, reader);
             values.forEach(each::setParameter);
+            if (each.getParameters().stream().anyMatch(parameter -> "now".equals(parameter.getName()))) {
+                each.setParameter("now", now);
+            }
         }
         List<Ticket> page = query.setFirstResult(paging.page() * paging.size()).setMaxResults(paging.size()).getResultList();
         return new PageResponse<>(rows(page, reader, now), paging.page(), paging.size(), count.getSingleResult());
@@ -200,7 +204,8 @@ class TicketReads {
             case NEWEST -> "t.id DESC";
             case OLDEST -> "t.id";
             case DEADLINE -> open + "CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt, t.id";
-            case PRIORITY -> open + urgent + ", t.id";
+            // Late tickets stay on top (UC20).
+            case PRIORITY -> open + "CASE WHEN " + LATE + " THEN 0 ELSE 1 END, " + urgent + ", t.id";
             case UPDATED -> "t.updatedAt DESC, t.id DESC";
         };
     }

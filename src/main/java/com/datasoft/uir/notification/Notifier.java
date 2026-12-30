@@ -7,8 +7,9 @@ import com.datasoft.uir.user.Backups;
 import com.datasoft.uir.user.UserStatus;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,13 +40,27 @@ public class Notifier {
      * @param by the person who did it and gets nothing, or null when UIR did it
      */
     public void tell(AppUser to, Long by, NotificationType type, NotificationLevel level, Ticket ticket, String title, String body) {
-        if (to == null) {
-            return;
-        }
-        List<AppUser> people = new ArrayList<>(List.of(to));
-        users.backupOnLeave(to.getId(), backups.today()).ifPresent(people::add);
+        send(List.of(new Line(to, title, body)), by, type, level, ticket);
+    }
+
+    /** What one person reads. to can be null, then nobody gets it. */
+    public record Line(AppUser to, String title, String body) {
+    }
+
+    /** From UIR itself. When someone is in the list more than once, or is the backup of someone in it, only their first line counts. */
+    public void tellAll(List<Line> lines, NotificationType type, NotificationLevel level, Ticket ticket) {
+        send(lines, null, type, level, ticket);
+    }
+
+    private void send(List<Line> lines, Long by, NotificationType type, NotificationLevel level, Ticket ticket) {
+        Map<Long, Line> people = new LinkedHashMap<>();
+        List<Line> known = lines.stream().filter(line -> line.to() != null).toList();
+        known.forEach(line -> people.putIfAbsent(line.to().getId(), line));
+        known.forEach(line -> users.backupOnLeave(line.to().getId(), backups.today())
+                .ifPresent(backup -> people.putIfAbsent(backup.getId(), new Line(backup, line.title(), line.body()))));
         Instant now = clock.instant();
-        for (AppUser person : people) {
+        for (Line line : people.values()) {
+            AppUser person = line.to();
             if (person.getId().equals(by) || person.getStatus() == UserStatus.DEACTIVATED) {
                 continue;
             }
@@ -54,8 +69,8 @@ public class Notifier {
             row.setType(type.name());
             row.setLevel(level);
             row.setTicket(ticket);
-            row.setTitle(cut(title, TITLE));
-            row.setBody(cut(body, BODY));
+            row.setTitle(cut(line.title(), TITLE));
+            row.setBody(cut(line.body(), BODY));
             row.setCreatedAt(now);
             row.setUpdatedAt(now);
             rows.save(row);

@@ -1,5 +1,7 @@
 spring:
   application.name: uir
+  # So a long job does not make the login codes wait.
+  task.scheduling.pool.size: 3
   # Real environment variables win over the .env file.
   config.import: "optional:file:../.env[.properties]"
   datasource:
