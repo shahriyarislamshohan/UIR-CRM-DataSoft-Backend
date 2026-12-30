@@ -2,6 +2,8 @@ package com.datasoft.uir.chat;
 
 import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
 
+import com.datasoft.uir.common.paging.PageQuery;
+import com.datasoft.uir.common.paging.PageResponse;
 import com.datasoft.uir.file.FileView;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -10,6 +12,7 @@ import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ChatController {
 
     @GetMapping("/chats")
-    List<ChatRow> chats() {
+    PageResponse<ChatRow> chats(@Valid @ParameterObject PageQuery paging) {
         throw notBuiltYet();
     }
 

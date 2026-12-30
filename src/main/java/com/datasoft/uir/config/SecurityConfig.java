@@ -1,5 +1,6 @@
 package com.datasoft.uir.config;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,6 +28,8 @@ public class SecurityConfig {
                         .authenticationEntryPoint((request, response, error) -> errors.resolveException(request, response, null, error))
                         .accessDeniedHandler((request, response, error) -> errors.resolveException(request, response, null, error)))
                 .authorizeHttpRequests(requests -> requests
+                        // Only Tomcat can do this, after an error (ErrorPage). A user who asks for /error is refused.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/actuator/health").permitAll()
                         .anyRequest().denyAll())
                 .build();

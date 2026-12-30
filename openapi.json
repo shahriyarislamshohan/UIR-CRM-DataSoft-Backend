@@ -31,8 +31,159 @@
             "$ref" : "#/components/schemas/TicketStatus"
           }
         },
-        "required" : [ "expectedVersion", "status" ],
+        "required" : [ "adminReason", "expectedVersion", "status" ],
         "type" : "object"
+      },
+      "AdminTicketView" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/TicketView"
+        }, {
+          "properties" : {
+            "analyzerName" : {
+              "type" : "string"
+            },
+            "assignees" : {
+              "items" : {
+                "$ref" : "#/components/schemas/Assignee"
+              },
+              "type" : "array"
+            },
+            "availableActions" : {
+              "items" : {
+                "$ref" : "#/components/schemas/TicketAction"
+              },
+              "type" : "array"
+            },
+            "clientName" : {
+              "type" : "string"
+            },
+            "clockStopped" : {
+              "type" : "boolean"
+            },
+            "closeReason" : {
+              "$ref" : "#/components/schemas/CloseReason"
+            },
+            "datasoftSummary" : {
+              "type" : "string"
+            },
+            "description" : {
+              "type" : "string"
+            },
+            "dispute" : {
+              "$ref" : "#/components/schemas/DatasoftDispute"
+            },
+            "dueAt" : {
+              "format" : "date-time",
+              "type" : "string"
+            },
+            "dueAtChangeReason" : {
+              "type" : "string"
+            },
+            "files" : {
+              "items" : {
+                "$ref" : "#/components/schemas/FileView"
+              },
+              "type" : "array"
+            },
+            "generalAdminName" : {
+              "type" : "string"
+            },
+            "holdReason" : {
+              "$ref" : "#/components/schemas/HoldReason"
+            },
+            "holdReasonText" : {
+              "type" : "string"
+            },
+            "internalSolverName" : {
+              "type" : "string"
+            },
+            "issueStartedAt" : {
+              "format" : "date-time",
+              "type" : "string"
+            },
+            "late" : {
+              "type" : "boolean"
+            },
+            "linkedTicketNo" : {
+              "type" : "string"
+            },
+            "nearDeadline" : {
+              "type" : "boolean"
+            },
+            "notes" : {
+              "items" : {
+                "$ref" : "#/components/schemas/Note"
+              },
+              "type" : "array"
+            },
+            "pmCheckPending" : {
+              "type" : "boolean"
+            },
+            "pmName" : {
+              "type" : "string"
+            },
+            "priority" : {
+              "$ref" : "#/components/schemas/Priority"
+            },
+            "priorityIsFinal" : {
+              "type" : "boolean"
+            },
+            "product" : {
+              "type" : "string"
+            },
+            "questions" : {
+              "items" : {
+                "$ref" : "#/components/schemas/Question"
+              },
+              "type" : "array"
+            },
+            "rating" : {
+              "$ref" : "#/components/schemas/Rating"
+            },
+            "reportedUrgency" : {
+              "$ref" : "#/components/schemas/Priority"
+            },
+            "reporterName" : {
+              "type" : "string"
+            },
+            "returned" : {
+              "$ref" : "#/components/schemas/ReturnInfo"
+            },
+            "route" : {
+              "$ref" : "#/components/schemas/TicketRoute"
+            },
+            "solutionNote" : {
+              "type" : "string"
+            },
+            "status" : {
+              "$ref" : "#/components/schemas/TicketStatus"
+            },
+            "supervisorName" : {
+              "type" : "string"
+            },
+            "teamName" : {
+              "type" : "string"
+            },
+            "ticketNo" : {
+              "type" : "string"
+            },
+            "title" : {
+              "type" : "string"
+            },
+            "updatedAt" : {
+              "format" : "date-time",
+              "type" : "string"
+            },
+            "version" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "withNow" : {
+              "type" : "string"
+            }
+          },
+          "type" : "object"
+        } ]
       },
       "AnalyzersRequest" : {
         "properties" : {
@@ -444,6 +595,45 @@
         },
         "type" : "object"
       },
+      "ClientDispute" : {
+        "properties" : {
+          "clientReason" : {
+            "type" : "string"
+          },
+          "continueWork" : {
+            "type" : "boolean"
+          },
+          "files" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FileView"
+            },
+            "type" : "array"
+          },
+          "finalNote" : {
+            "type" : "string"
+          },
+          "finalOwner" : {
+            "$ref" : "#/components/schemas/ProblemOwner"
+          },
+          "openedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "proposedByName" : {
+            "type" : "string"
+          },
+          "proposedNote" : {
+            "type" : "string"
+          },
+          "proposedOwner" : {
+            "$ref" : "#/components/schemas/ProblemOwner"
+          },
+          "stage" : {
+            "$ref" : "#/components/schemas/DisputeStage"
+          }
+        },
+        "type" : "object"
+      },
       "ClientProductRequest" : {
         "properties" : {
           "name" : {
@@ -582,10 +772,13 @@
               "type" : "string"
             },
             "dispute" : {
-              "$ref" : "#/components/schemas/DisputeInfo"
+              "$ref" : "#/components/schemas/ClientDispute"
             },
             "dueAt" : {
               "format" : "date-time",
+              "type" : "string"
+            },
+            "dueAtChangeReason" : {
               "type" : "string"
             },
             "files" : {
@@ -860,6 +1053,54 @@
         },
         "type" : "object"
       },
+      "DatasoftDispute" : {
+        "properties" : {
+          "clientReason" : {
+            "type" : "string"
+          },
+          "continueWork" : {
+            "type" : "boolean"
+          },
+          "files" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FileView"
+            },
+            "type" : "array"
+          },
+          "finalNote" : {
+            "type" : "string"
+          },
+          "finalOwner" : {
+            "$ref" : "#/components/schemas/ProblemOwner"
+          },
+          "openedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "pmOpinion" : {
+            "type" : "string"
+          },
+          "pmOpinionOwner" : {
+            "$ref" : "#/components/schemas/ProblemOwner"
+          },
+          "proposedByName" : {
+            "type" : "string"
+          },
+          "proposedNote" : {
+            "type" : "string"
+          },
+          "proposedOwner" : {
+            "$ref" : "#/components/schemas/ProblemOwner"
+          },
+          "recheckNote" : {
+            "type" : "string"
+          },
+          "stage" : {
+            "$ref" : "#/components/schemas/DisputeStage"
+          }
+        },
+        "type" : "object"
+      },
       "DatasoftPreview" : {
         "properties" : {
           "canSend" : {
@@ -877,6 +1118,10 @@
             },
             "type" : "array"
           },
+          "issueStartedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
           "problems" : {
             "items" : {
               "type" : "string"
@@ -884,6 +1129,12 @@
             "type" : "array"
           },
           "product" : {
+            "type" : "string"
+          },
+          "reporterName" : {
+            "type" : "string"
+          },
+          "ticketNo" : {
             "type" : "string"
           },
           "title" : {
@@ -925,10 +1176,13 @@
               "type" : "string"
             },
             "dispute" : {
-              "$ref" : "#/components/schemas/DisputeInfo"
+              "$ref" : "#/components/schemas/DatasoftDispute"
             },
             "dueAt" : {
               "format" : "date-time",
+              "type" : "string"
+            },
+            "dueAtChangeReason" : {
               "type" : "string"
             },
             "files" : {
@@ -1125,11 +1379,11 @@
             "description" : {
               "type" : "string"
             },
-            "dispute" : {
-              "$ref" : "#/components/schemas/DisputeInfo"
-            },
             "dueAt" : {
               "format" : "date-time",
+              "type" : "string"
+            },
+            "dueAtChangeReason" : {
               "type" : "string"
             },
             "files" : {
@@ -1201,9 +1455,6 @@
             },
             "reporterName" : {
               "type" : "string"
-            },
-            "returned" : {
-              "$ref" : "#/components/schemas/ReturnInfo"
             },
             "solutionNote" : {
               "type" : "string"
@@ -1285,57 +1536,6 @@
           }
         },
         "required" : [ "expectedVersion", "fileIds", "reason", "stopsOurBusiness" ],
-        "type" : "object"
-      },
-      "DisputeInfo" : {
-        "properties" : {
-          "canConfirm" : {
-            "type" : "boolean"
-          },
-          "clientReason" : {
-            "type" : "string"
-          },
-          "continueWork" : {
-            "type" : "boolean"
-          },
-          "files" : {
-            "items" : {
-              "$ref" : "#/components/schemas/FileView"
-            },
-            "type" : "array"
-          },
-          "finalNote" : {
-            "type" : "string"
-          },
-          "finalOwner" : {
-            "$ref" : "#/components/schemas/ProblemOwner"
-          },
-          "openedAt" : {
-            "format" : "date-time",
-            "type" : "string"
-          },
-          "pmOpinion" : {
-            "type" : "string"
-          },
-          "pmOpinionOwner" : {
-            "$ref" : "#/components/schemas/ProblemOwner"
-          },
-          "proposedByName" : {
-            "type" : "string"
-          },
-          "proposedNote" : {
-            "type" : "string"
-          },
-          "proposedOwner" : {
-            "$ref" : "#/components/schemas/ProblemOwner"
-          },
-          "recheckNote" : {
-            "type" : "string"
-          },
-          "stage" : {
-            "$ref" : "#/components/schemas/DisputeStage"
-          }
-        },
         "type" : "object"
       },
       "DisputeStage" : {
@@ -1797,10 +1997,7 @@
       "MyWork" : {
         "properties" : {
           "done" : {
-            "items" : {
-              "$ref" : "#/components/schemas/TicketRow"
-            },
-            "type" : "array"
+            "$ref" : "#/components/schemas/PageResponseTicketRow"
           },
           "todo" : {
             "items" : {
@@ -1907,6 +2104,20 @@
         "enum" : [ "SMALL", "IMPORTANT", "CRITICAL" ],
         "type" : "string"
       },
+      "NotificationPage" : {
+        "properties" : {
+          "hasOlder" : {
+            "type" : "boolean"
+          },
+          "notifications" : {
+            "items" : {
+              "$ref" : "#/components/schemas/NotificationView"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "NotificationView" : {
         "properties" : {
           "count" : {
@@ -1985,11 +2196,126 @@
         },
         "type" : "object"
       },
+      "PageResponseChatRow" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ChatRow"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PageResponseClientProductView" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ClientProductView"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "PageResponseClientRow" : {
         "properties" : {
           "items" : {
             "items" : {
               "$ref" : "#/components/schemas/ClientRow"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PageResponseDraftView" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DraftView"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PageResponseHistoryLine" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/HistoryLine"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PageResponseProductView" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProductView"
             },
             "type" : "array"
           },
@@ -2257,10 +2583,13 @@
               "type" : "string"
             },
             "dispute" : {
-              "$ref" : "#/components/schemas/DisputeInfo"
+              "$ref" : "#/components/schemas/DatasoftDispute"
             },
             "dueAt" : {
               "format" : "date-time",
+              "type" : "string"
+            },
+            "dueAtChangeReason" : {
               "type" : "string"
             },
             "files" : {
@@ -2274,12 +2603,6 @@
             },
             "holdReason" : {
               "$ref" : "#/components/schemas/HoldReason"
-            },
-            "holdReasonText" : {
-              "type" : "string"
-            },
-            "internalSolverName" : {
-              "type" : "string"
             },
             "issueStartedAt" : {
               "format" : "date-time",
@@ -2341,9 +2664,6 @@
             },
             "status" : {
               "$ref" : "#/components/schemas/TicketStatus"
-            },
-            "supervisorName" : {
-              "type" : "string"
             },
             "teamName" : {
               "type" : "string"
@@ -3393,7 +3713,7 @@
         "type" : "object"
       },
       "TicketAction" : {
-        "enum" : [ "SUBMIT", "START_REVIEW", "ASK_REPORTER", "ANSWER_REPORTER", "SOLVE_MYSELF", "ASSIGN_SOLVER", "REJECT", "SEND_TO_DATASOFT", "START_INSIDE", "HOLD_INSIDE", "RESUME_INSIDE", "SOLVE_INSIDE", "SEND_BACK", "ANSWER_CLIENT", "ACCEPT_RETURN", "DISAGREE", "FEEDBACK_WORKS", "FEEDBACK_NOT_WORKING", "CONFIRM_CLOSE", "REOPEN", "RATE", "REASSIGN_SUPERVISOR", "ROUTE_TO_PM", "ROUTE_TO_GENERAL", "ASK_CLIENT", "RETURN", "PM_SEND_BACK", "PLAN", "CHANGE_ASSIGNEES", "CHANGE_DEADLINE", "SET_WORK_STATUS", "ASK_PM_FOR_HELP", "APPROVE_FIX", "REJECT_FIX", "START_GENERAL", "HOLD_GENERAL", "SOLVE_GENERAL", "GENERAL_NEEDS_CODING", "REASSIGN_ANALYZER", "REASSIGN_PM", "ADD_NOTE", "ADMIN_SET_STATUS" ],
+        "enum" : [ "SUBMIT", "START_REVIEW", "ASK_REPORTER", "ANSWER_REPORTER", "SOLVE_MYSELF", "ASSIGN_SOLVER", "REJECT", "SEND_TO_DATASOFT", "START_INSIDE", "HOLD_INSIDE", "RESUME_INSIDE", "SOLVE_INSIDE", "SEND_BACK", "ANSWER_CLIENT", "ACCEPT_RETURN", "DISAGREE", "DISPUTE_ASK_PM", "DISPUTE_PM_OPINION", "DISPUTE_RECHECK", "DISPUTE_PROPOSE", "DISPUTE_CONFIRM", "FEEDBACK_WORKS", "FEEDBACK_NOT_WORKING", "CONFIRM_CLOSE", "REOPEN", "RATE", "REASSIGN_SUPERVISOR", "ROUTE_TO_PM", "ROUTE_TO_GENERAL", "ASK_CLIENT", "RETURN", "PM_SEND_BACK", "PLAN", "CHANGE_ASSIGNEES", "CHANGE_DEADLINE", "SET_WORK_STATUS", "ASK_PM_FOR_HELP", "APPROVE_FIX", "REJECT_FIX", "START_GENERAL", "HOLD_GENERAL", "SOLVE_GENERAL", "GENERAL_NEEDS_CODING", "REASSIGN_ANALYZER", "REASSIGN_PM", "ADD_NOTE", "ADMIN_SET_STATUS" ],
         "type" : "string"
       },
       "TicketRoute" : {
@@ -4483,15 +4803,32 @@
     "/api/v1/chats" : {
       "get" : {
         "operationId" : "chats",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "items" : {
-                    "$ref" : "#/components/schemas/ChatRow"
-                  },
-                  "type" : "array"
+                  "$ref" : "#/components/schemas/PageResponseChatRow"
                 }
               }
             },
@@ -4828,16 +5165,32 @@
             "format" : "int64",
             "type" : "integer"
           }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
         } ],
         "responses" : {
           "200" : {
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "items" : {
-                    "$ref" : "#/components/schemas/ClientProductView"
-                  },
-                  "type" : "array"
+                  "$ref" : "#/components/schemas/PageResponseClientProductView"
                 }
               }
             },
@@ -5081,6 +5434,26 @@
     "/api/v1/my-work" : {
       "get" : {
         "operationId" : "myWork",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -5193,10 +5566,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "items" : {
-                    "$ref" : "#/components/schemas/NotificationView"
-                  },
-                  "type" : "array"
+                  "$ref" : "#/components/schemas/NotificationPage"
                 }
               }
             },
@@ -5298,15 +5668,32 @@
     "/api/v1/products" : {
       "get" : {
         "operationId" : "products",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "items" : {
-                    "$ref" : "#/components/schemas/ProductView"
-                  },
-                  "type" : "array"
+                  "$ref" : "#/components/schemas/PageResponseProductView"
                 }
               }
             },
@@ -5741,15 +6128,32 @@
     "/api/v1/ticket-drafts" : {
       "get" : {
         "operationId" : "drafts",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "items" : {
-                    "$ref" : "#/components/schemas/DraftView"
-                  },
-                  "type" : "array"
+                  "$ref" : "#/components/schemas/PageResponseDraftView"
                 }
               }
             },
@@ -6025,6 +6429,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6116,6 +6522,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6170,6 +6578,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6224,6 +6634,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6278,6 +6690,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6332,6 +6746,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6386,6 +6802,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6440,6 +6858,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6494,6 +6914,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6548,6 +6970,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6602,6 +7026,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6656,6 +7082,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6710,6 +7138,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6764,6 +7194,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6818,6 +7250,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6872,6 +7306,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6926,6 +7362,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -6980,6 +7418,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7034,6 +7474,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7088,6 +7530,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7142,6 +7586,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7196,6 +7642,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7250,6 +7698,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7304,6 +7754,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7358,6 +7810,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7412,6 +7866,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7466,6 +7922,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7520,6 +7978,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7574,6 +8034,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7628,6 +8090,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7682,6 +8146,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7736,6 +8202,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7790,6 +8258,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7844,6 +8314,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7898,6 +8370,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -7952,6 +8426,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8006,6 +8482,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8060,6 +8538,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8114,6 +8594,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8168,6 +8650,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8222,6 +8706,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8276,6 +8762,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8565,6 +9053,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8619,6 +9109,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8673,6 +9165,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8727,6 +9221,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8781,6 +9277,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"
@@ -8818,16 +9316,32 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
         } ],
         "responses" : {
           "200" : {
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "items" : {
-                    "$ref" : "#/components/schemas/HistoryLine"
-                  },
-                  "type" : "array"
+                  "$ref" : "#/components/schemas/PageResponseHistoryLine"
                 }
               }
             },
@@ -8874,6 +9388,8 @@
               "application/json" : {
                 "schema" : {
                   "oneOf" : [ {
+                    "$ref" : "#/components/schemas/AdminTicketView"
+                  }, {
                     "$ref" : "#/components/schemas/ClientTicketView"
                   }, {
                     "$ref" : "#/components/schemas/DatasoftTicketView"

@@ -6,6 +6,8 @@ spring:
     url: ${DB_URL:jdbc:mysql://localhost:${DB_PORT}/${DB_NAME}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${DB_APP_USER}
     password: ${DB_APP_PASSWORD}
+    # When the database is down, people get an error after 5 seconds, not after 30.
+    hikari.connection-timeout: 5000
   flyway:
     url: ${spring.datasource.url}
     user: ${DB_OWNER_USER}
@@ -24,6 +26,8 @@ spring:
   session:
     timeout: 30m
     jdbc.initialize-schema: never
+    # Not for ERROR: the error page must work when the session cannot be read.
+    servlet.filter-dispatcher-types: async, request
   servlet.multipart:
     max-file-size: 20MB
     max-request-size: 25MB

@@ -1,7 +1,6 @@
 package com.datasoft.uir.ticket.domain;
 
 import com.datasoft.uir.user.AppUser;
-import com.datasoft.uir.user.Role;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -56,7 +55,7 @@ public class TicketEvent {
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "actor_role", nullable = false)
-    private Role actorRole;
+    private ActorRole actorRole;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
@@ -80,7 +79,7 @@ public class TicketEvent {
     }
 
     public TicketEvent(Ticket ticket, TicketAction action, TicketStatus fromStatus, TicketStatus toStatus,
-            AppUser actor, Role actorRole, Visibility visibility, String publicMessage,
+            AppUser actor, ActorRole actorRole, Visibility visibility, String publicMessage,
             Map<String, Object> privateDetail, boolean adminOverride, Instant createdAt) {
         this.ticket = ticket;
         this.action = action;
@@ -119,7 +118,7 @@ public class TicketEvent {
         return actor;
     }
 
-    public Role getActorRole() {
+    public ActorRole getActorRole() {
         return actorRole;
     }
 

@@ -66,15 +66,51 @@ class OpenApiFileTest extends IntegrationTest {
                         .isEqualTo("#/components/schemas/ApiError")));
     }
 
-    /** Developer names may be only in the view of the PM (4.4). */
+    /** Developer names may be only in the views of the PM and the Overall Administrator (4.4). */
     @Test
-    void onlyThePmViewHasDevelopers() throws Exception {
+    void onlyThePmAndAdminViewsHaveDevelopers() throws Exception {
         JsonNode schemas = api().path("components").path("schemas");
 
-        assertThat(schemas.path("PmTicketView").toString()).contains("assignees");
+        assertThat(fields(schemas, "PmTicketView")).contains("assignees");
+        assertThat(fields(schemas, "AdminTicketView")).contains("assignees");
         for (String view : List.of("TicketRow", "ClientTicketView", "DatasoftTicketView", "DeveloperTicketView")) {
             assertThat(schemas.path(view).toString()).as(view).isNotEmpty().doesNotContainIgnoringCase("assignee", "developer");
+            assertThat(fields(schemas, view)).as(view).isNotEmpty()
+                    .noneMatch(field -> field.toLowerCase().contains("assignee") || field.toLowerCase().contains("developer"));
         }
+    }
+
+    /** Private fields of one side are not in the records of the other side, also not inside another record (4.4 and 11.2). */
+    @Test
+    void privateFieldsAreNotInTheViewsOfOthers() throws Exception {
+        JsonNode schemas = api().path("components").path("schemas");
+        String[] privateOfDatasoft = {"pmOpinionOwner", "pmOpinion", "recheckNote"};
+        String[] insideTheClient = {"supervisorName", "internalSolverName", "holdReasonText"};
+
+        assertThat(fields(schemas, "AdminTicketView")).contains(privateOfDatasoft).contains(insideTheClient);
+        assertThat(fields(schemas, "ClientTicketView")).contains(insideTheClient).doesNotContain(privateOfDatasoft);
+        assertThat(fields(schemas, "DatasoftTicketView")).contains(privateOfDatasoft).doesNotContain(insideTheClient);
+        assertThat(fields(schemas, "PmTicketView")).contains(privateOfDatasoft).doesNotContain(insideTheClient);
+        assertThat(fields(schemas, "DeveloperTicketView")).contains("myWorkStatus").doesNotContain(insideTheClient)
+                .doesNotContain(privateOfDatasoft).doesNotContain("returned", "dispute");
+    }
+
+    /** All field names of a record and of the records inside it. */
+    private static Set<String> fields(JsonNode schemas, String name) {
+        Set<String> found = new TreeSet<>();
+        Set<String> seen = new TreeSet<>();
+        collect(schemas, schemas.path(name), found, seen);
+        return found;
+    }
+
+    private static void collect(JsonNode schemas, JsonNode node, Set<String> found, Set<String> seen) {
+        node.path("properties").propertyNames().forEach(found::add);
+        String ref = node.path("$ref").asString("").replace("#/components/schemas/", "");
+        // TicketView is the parent of all views. Its own fields are safe, and its list of children is not a field.
+        if (!ref.isEmpty() && !ref.equals("TicketView") && seen.add(ref)) {
+            collect(schemas, schemas.path(ref), found, seen);
+        }
+        node.forEach(child -> collect(schemas, child, found, seen));
     }
 
     private JsonNode api() throws Exception {

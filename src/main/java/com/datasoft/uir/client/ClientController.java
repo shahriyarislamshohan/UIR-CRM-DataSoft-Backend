@@ -68,7 +68,7 @@ public class ClientController {
     }
 
     @GetMapping("/products")
-    List<ProductView> products() {
+    PageResponse<ProductView> products(@Valid @ParameterObject PageQuery paging) {
         throw notBuiltYet();
     }
 
@@ -78,7 +78,7 @@ public class ClientController {
     }
 
     @GetMapping("/clients/{id}/products")
-    List<ClientProductView> clientProducts(@PathVariable long id) {
+    PageResponse<ClientProductView> clientProducts(@PathVariable long id, @Valid @ParameterObject PageQuery paging) {
         throw notBuiltYet();
     }
 

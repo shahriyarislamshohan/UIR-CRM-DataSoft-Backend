@@ -1,9 +1,11 @@
 package com.datasoft.uir.common.error;
 
 import com.datasoft.uir.common.error.ApiError.FieldProblem;
+import java.net.URI;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -57,7 +59,7 @@ public class ApiErrorHandler extends ResponseEntityExceptionHandler {
             HttpStatusCode status, WebRequest request) {
         return invalid(error.getBindingResult().getAllErrors().stream()
                 .map(problem -> new FieldProblem(
-                        problem instanceof FieldError field ? field.getField() : problem.getObjectName(), problem.getDefaultMessage()))
+                        problem instanceof FieldError field ? field.getField() : problem.getObjectName(), text(problem)))
                 .toList());
     }
 
@@ -68,7 +70,7 @@ public class ApiErrorHandler extends ResponseEntityExceptionHandler {
                 .flatMap(result -> result.getResolvableErrors().stream()
                         .map(problem -> new FieldProblem(
                                 problem instanceof FieldError field ? field.getField() : result.getMethodParameter().getParameterName(),
-                                problem.getDefaultMessage())))
+                                text(problem))))
                 .toList());
     }
 
@@ -104,8 +106,14 @@ public class ApiErrorHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(code.status()).body(problem(code, detail, fields));
     }
 
-    private static ProblemDetail problem(ErrorCode code, String detail, List<FieldProblem> fields) {
+    /** The default text of a value with a wrong type is the text of the Java error. */
+    private static String text(MessageSourceResolvable problem) {
+        return problem instanceof FieldError field && field.isBindingFailure() ? "This value is not right." : problem.getDefaultMessage();
+    }
+
+    static ProblemDetail problem(ErrorCode code, String detail, List<FieldProblem> fields) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(code.status(), detail);
+        problem.setType(URI.create("about:blank"));
         problem.setTitle(code.title());
         problem.setProperty("code", code);
         problem.setProperty("fieldErrors", fields);

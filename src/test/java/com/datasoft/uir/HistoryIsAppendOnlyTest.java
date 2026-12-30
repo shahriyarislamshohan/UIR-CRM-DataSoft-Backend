@@ -7,12 +7,12 @@ import com.datasoft.uir.chat.ChatChannel;
 import com.datasoft.uir.chat.ChatMessage;
 import com.datasoft.uir.chat.ChatMessageRevision;
 import com.datasoft.uir.common.audit.AuditLog;
+import com.datasoft.uir.ticket.domain.ActorRole;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketAction;
 import com.datasoft.uir.ticket.domain.TicketEvent;
 import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.ticket.domain.Visibility;
-import com.datasoft.uir.user.Role;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.Map;
@@ -37,7 +37,7 @@ class HistoryIsAppendOnlyTest extends IntegrationTest {
     void oneRowInEachHistoryTable() {
         Ticket ticket = new TestData(em).ticket();
         Instant now = Instant.parse("2026-12-30T03:00:00Z");
-        em.persist(new TicketEvent(ticket, TicketAction.SUBMIT, null, TicketStatus.NEW, ticket.getReporter(), Role.ROOT_USER,
+        em.persist(new TicketEvent(ticket, TicketAction.SUBMIT, null, TicketStatus.NEW, ticket.getReporter(), ActorRole.ROOT_USER,
                 Visibility.CLIENT, "Reported the problem", Map.of(), false, now));
         em.persist(new AuditLog(null, null, null, "TEST", "TEST", "1", Map.of("old", "a"), null, now));
         ChatMessage message = new ChatMessage();

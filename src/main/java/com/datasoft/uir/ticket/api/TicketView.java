@@ -15,8 +15,10 @@ import java.util.List;
         @JsonSubTypes.Type(value = ClientTicketView.class, name = "CLIENT"),
         @JsonSubTypes.Type(value = DatasoftTicketView.class, name = "DATASOFT"),
         @JsonSubTypes.Type(value = PmTicketView.class, name = "PM"),
-        @JsonSubTypes.Type(value = DeveloperTicketView.class, name = "DEVELOPER")})
-public sealed interface TicketView permits ClientTicketView, DatasoftTicketView, PmTicketView, DeveloperTicketView {
+        @JsonSubTypes.Type(value = DeveloperTicketView.class, name = "DEVELOPER"),
+        @JsonSubTypes.Type(value = AdminTicketView.class, name = "ADMIN")})
+public sealed interface TicketView permits ClientTicketView, DatasoftTicketView, PmTicketView, DeveloperTicketView,
+        AdminTicketView {
 
     String ticketNo();
 
@@ -31,9 +33,14 @@ public sealed interface TicketView permits ClientTicketView, DatasoftTicketView,
     record ReturnInfo(String reason, Instant returnedAt, List<FileView> files) {
     }
 
-    record DisputeInfo(DisputeStage stage, boolean continueWork, String clientReason, Instant openedAt, ProblemOwner pmOpinionOwner,
-            String pmOpinion, String recheckNote, ProblemOwner proposedOwner, String proposedNote, String proposedByName,
-            boolean canConfirm, ProblemOwner finalOwner, String finalNote, List<FileView> files) {
+    /** For the client. The opinion of the PM and the note of the recheck are private notes of Datasoft, so they are not here. */
+    record ClientDispute(DisputeStage stage, boolean continueWork, String clientReason, Instant openedAt, ProblemOwner proposedOwner,
+            String proposedNote, String proposedByName, ProblemOwner finalOwner, String finalNote, List<FileView> files) {
+    }
+
+    record DatasoftDispute(DisputeStage stage, boolean continueWork, String clientReason, Instant openedAt, ProblemOwner proposedOwner,
+            String proposedNote, String proposedByName, ProblemOwner finalOwner, String finalNote, List<FileView> files,
+            ProblemOwner pmOpinionOwner, String pmOpinion, String recheckNote) {
     }
 
     record Note(long id, String authorName, String text, Instant createdAt) {

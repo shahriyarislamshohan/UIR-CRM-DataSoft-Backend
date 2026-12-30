@@ -10,11 +10,14 @@ import com.datasoft.uir.ticket.domain.TicketStatus;
 import java.time.Instant;
 import java.util.List;
 
-/** For everyone in the client company. Has no developer names. For a Root User, notes and holdReasonText stay empty. */
+/**
+ * For everyone in the client company. Has no developer names. For a Root User, notes and holdReasonText stay empty.
+ * For a Root User and an Internal Solver, the files of returned and dispute stay empty too (11.2). Phase 5 must test this.
+ */
 public record ClientTicketView(String ticketNo, String title, String product, String clientName, TicketStatus status, Priority priority,
-        boolean priorityIsFinal, Instant dueAt, boolean clockStopped, boolean late, boolean nearDeadline, String withNow, Instant updatedAt,
+        boolean priorityIsFinal, Instant dueAt, String dueAtChangeReason, boolean clockStopped, boolean late, boolean nearDeadline, String withNow, Instant updatedAt,
         long version, String description, Priority reportedUrgency, Instant issueStartedAt,
-        String reporterName, List<FileView> files, List<Question> questions, ReturnInfo returned, DisputeInfo dispute, HoldReason holdReason,
+        String reporterName, List<FileView> files, List<Question> questions, ReturnInfo returned, ClientDispute dispute, HoldReason holdReason,
         String solutionNote, CloseReason closeReason, String linkedTicketNo, Rating rating, List<Note> notes,
         String supervisorName, String internalSolverName, String holdReasonText, ReporterFeedback reporterFeedback, Instant autoCloseAt, List<TicketAction> availableActions) implements TicketView {
 }

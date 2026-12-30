@@ -12,6 +12,8 @@ import com.datasoft.uir.IntegrationTest;
 import com.datasoft.uir.common.error.ApiException;
 import com.datasoft.uir.common.error.ErrorCode;
 import com.datasoft.uir.common.paging.PageQuery;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
@@ -87,6 +89,20 @@ class ErrorFormatTest extends IntegrationTest {
         mvc.perform(get("/test/page")).andExpect(content().string("0 20"));
         expectError(mvc.perform(get("/test/page?size=101")), 400, ErrorCode.INVALID_INPUT)
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("size"));
+        expectError(mvc.perform(get("/test/page?page=abc")), 400, ErrorCode.INVALID_INPUT)
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("page"))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value("This value is not right."));
+    }
+
+    @Test
+    void anErrorBeforeSpringMvcIsNotShownAsLoggedOut() throws Exception {
+        expectError(mvc.perform(get("/error").with(request -> {
+            request.setDispatcherType(DispatcherType.ERROR);
+            request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 500);
+            request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, new IllegalStateException(SECRET));
+            return request;
+        })), 500, ErrorCode.SERVER_ERROR);
+        expectError(mvc.perform(get("/error")), 401, ErrorCode.NOT_LOGGED_IN);
     }
 
     @Test
@@ -109,6 +125,7 @@ class ErrorFormatTest extends IntegrationTest {
     private static ResultActions expectError(ResultActions answer, int status, ErrorCode code) throws Exception {
         return answer.andExpect(status().is(status))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("about:blank"))
                 .andExpect(jsonPath("$.title").value(code.title()))
                 .andExpect(jsonPath("$.status").value(status))
                 .andExpect(jsonPath("$.code").value(code.name()))

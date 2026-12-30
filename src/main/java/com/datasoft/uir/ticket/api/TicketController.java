@@ -35,7 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class TicketController {
 
     @GetMapping("/ticket-drafts")
-    List<DraftView> drafts() {
+    PageResponse<DraftView> drafts(@Valid @ParameterObject PageQuery paging) {
         throw notBuiltYet();
     }
 
@@ -92,7 +92,7 @@ public class TicketController {
     }
 
     @GetMapping("/tickets/{ticketNo}/history")
-    List<HistoryLine> history(@PathVariable String ticketNo) {
+    PageResponse<HistoryLine> history(@PathVariable String ticketNo, @Valid @ParameterObject PageQuery paging) {
         throw notBuiltYet();
     }
 
@@ -141,8 +141,9 @@ public class TicketController {
         throw notBuiltYet();
     }
 
+    /** The paging is for the finished work. The open work is always complete. */
     @GetMapping("/my-work")
-    MyWork myWork() {
+    MyWork myWork(@Valid @ParameterObject PageQuery paging) {
         throw notBuiltYet();
     }
 
@@ -189,7 +190,8 @@ public class TicketController {
     }
 
     /** Exactly what Datasoft gets. */
-    record DatasoftPreview(String title, String description, String product, String clientName, Priority urgency, List<FileView> files,
+    record DatasoftPreview(String ticketNo, String title, String description, String product, String clientName, String reporterName,
+            Priority urgency, Instant issueStartedAt, List<FileView> files,
             boolean canSend, List<String> problems) {
     }
 
@@ -218,6 +220,6 @@ public class TicketController {
     record ConfirmProposalRequest(@NotNull Long expectedVersion) {
     }
 
-    record MyWork(List<TicketRow> todo, List<TicketRow> working, List<TicketRow> done) {
+    record MyWork(List<TicketRow> todo, List<TicketRow> working, PageResponse<TicketRow> done) {
     }
 }

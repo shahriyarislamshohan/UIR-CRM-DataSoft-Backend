@@ -371,6 +371,6 @@ public class TicketActionController {
     record ReassignPmRequest(@NotNull Long expectedVersion, @NotNull Long pmId, @Size(max = 1000) String adminReason) {
     }
 
-    record AdminSetStatusRequest(@NotNull Long expectedVersion, @NotNull TicketStatus status, @Size(max = 1000) String adminReason) {
+    record AdminSetStatusRequest(@NotNull Long expectedVersion, @NotNull TicketStatus status, @NotBlank @Size(max = 1000) String adminReason) {
     }
 }

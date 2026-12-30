@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class NotificationController {
 
     @GetMapping("/notifications")
-    List<NotificationView> notifications(@RequestParam(required = false) Long beforeId) {
+    NotificationPage notifications(@RequestParam(required = false) Long beforeId) {
         throw notBuiltYet();
     }
 
@@ -58,6 +58,9 @@ public class NotificationController {
 
     record NotificationView(long id, NotificationLevel level, String title, String text, String ticketNo, int count, boolean read,
             Instant updatedAt) {
+    }
+
+    record NotificationPage(List<NotificationView> notifications, boolean hasOlder) {
     }
 
     record UnreadCount(int unread) {
