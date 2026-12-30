@@ -4276,6 +4276,10 @@
             },
             "type" : "array"
           },
+          "reopenDaysLeft" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "solvers" : {
             "items" : {
               "$ref" : "#/components/schemas/PersonChoice"

@@ -1,12 +1,11 @@
 package com.datasoft.uir.ticket.api;
 
-import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
-
 import com.datasoft.uir.auth.CurrentUser;
 import com.datasoft.uir.auth.Me;
 import com.datasoft.uir.ticket.action.ActionRunner.Ask;
 import com.datasoft.uir.ticket.action.CorrectionService;
 import com.datasoft.uir.ticket.action.CorrectionService.Holder;
+import com.datasoft.uir.ticket.action.FinishService;
 import com.datasoft.uir.ticket.action.GeneralService;
 import com.datasoft.uir.ticket.action.IntakeService;
 import com.datasoft.uir.ticket.action.PlanService;
@@ -30,7 +29,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Every step of a ticket (5.2 and 5.3) has its own path and its own record. Built in phases 4, 5, 6 and 8. adminReason is
+/** Every step of a ticket (5.2 and 5.3) has its own path and its own record. adminReason is
  * needed only when the Overall Administrator acts for someone else. The answer is empty when the person may not see the ticket any more. */
 @RestController
 @RequestMapping("/api/v1")
@@ -42,16 +41,18 @@ public class TicketActionController {
     private final WorkService work;
     private final GeneralService general;
     private final CorrectionService corrections;
+    private final FinishService finish;
     private final TicketReads reads;
 
     TicketActionController(TicketActionService actions, IntakeService intake, PlanService planning, WorkService work, GeneralService general,
-            CorrectionService corrections, TicketReads reads) {
+            CorrectionService corrections, FinishService finish, TicketReads reads) {
         this.actions = actions;
         this.intake = intake;
         this.planning = planning;
         this.work = work;
         this.general = general;
         this.corrections = corrections;
+        this.finish = finish;
         this.reads = reads;
     }
 
@@ -148,28 +149,33 @@ public class TicketActionController {
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/feedback-works")
-    TicketView feedbackWorks(@PathVariable String ticketNo, @Valid @RequestBody FeedbackWorksRequest request) {
-        throw notBuiltYet();
+    TicketView feedbackWorks(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody FeedbackWorksRequest request) {
+        finish.works(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()));
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/feedback-not-working")
-    TicketView feedbackNotWorking(@PathVariable String ticketNo, @Valid @RequestBody FeedbackNotWorkingRequest request) {
-        throw notBuiltYet();
+    TicketView feedbackNotWorking(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody FeedbackNotWorkingRequest request) {
+        finish.stillNotWorking(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.reason());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/confirm-close")
-    TicketView confirmClose(@PathVariable String ticketNo, @Valid @RequestBody ConfirmCloseRequest request) {
-        throw notBuiltYet();
+    TicketView confirmClose(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ConfirmCloseRequest request) {
+        finish.confirmClose(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()));
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/reopen")
-    TicketView reopen(@PathVariable String ticketNo, @Valid @RequestBody ReopenRequest request) {
-        throw notBuiltYet();
+    TicketView reopen(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ReopenRequest request) {
+        finish.reopen(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.reason());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/rate")
-    TicketView rate(@PathVariable String ticketNo, @Valid @RequestBody RateRequest request) {
-        throw notBuiltYet();
+    TicketView rate(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody RateRequest request) {
+        finish.rate(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.stars(), request.comment());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/reassign-supervisor")

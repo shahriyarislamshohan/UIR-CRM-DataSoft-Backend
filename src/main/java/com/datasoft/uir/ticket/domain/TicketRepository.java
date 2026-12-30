@@ -21,6 +21,11 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
     @Query(nativeQuery = true, value = "SELECT * FROM ticket WHERE id = :id FOR UPDATE SKIP LOCKED")
     Optional<Ticket> lockIfFree(long id);
 
+    /** Solved tickets whose reminder or closing is due. */
+    @Query(nativeQuery = true, value = """
+            SELECT id FROM ticket WHERE status = 'SOLVED' AND id > :after AND (close_remind_at <= :now OR auto_close_at <= :now) ORDER BY id LIMIT :most""")
+    List<Long> toRemindOrClose(Instant now, long after, int most);
+
     /** Tickets that wait for the supervisor. While the Root User owes an answer, there is nothing to check. */
     @Query(nativeQuery = true, value = """
             SELECT t.id FROM ticket t

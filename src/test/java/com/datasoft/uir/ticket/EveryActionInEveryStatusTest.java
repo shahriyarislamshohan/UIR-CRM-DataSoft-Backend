@@ -73,6 +73,14 @@ class EveryActionInEveryStatusTest extends TicketFlow {
         plan.put(TicketAction.SEND_BACK, new Line(Role.INTERNAL_SOLVER, work, ",\"note\":\"Tried a new cable\""));
         plan.put(TicketAction.REASSIGN_SUPERVISOR, new Line(Role.CLIENT_ADMIN, EnumSet.complementOf(EnumSet.of(TicketStatus.CLOSED)),
                 ",\"supervisorId\":" + otherSupervisor.getId()));
+        // 5.6
+        Set<TicketStatus> solved = EnumSet.of(TicketStatus.SOLVED);
+        Set<TicketStatus> closed = EnumSet.of(TicketStatus.CLOSED);
+        plan.put(TicketAction.FEEDBACK_WORKS, new Line(Role.ROOT_USER, solved, ""));
+        plan.put(TicketAction.FEEDBACK_NOT_WORKING, new Line(Role.ROOT_USER, solved, ",\"reason\":\"Same\""));
+        plan.put(TicketAction.CONFIRM_CLOSE, new Line(Role.CLIENT_SUPERVISOR, solved, ""));
+        plan.put(TicketAction.REOPEN, new Line(Role.ROOT_USER, closed, ",\"reason\":\"Again\""));
+        plan.put(TicketAction.RATE, new Line(Role.ROOT_USER, closed, ",\"stars\":4"));
         // 5.3, and the actions of 5.2 that need Datasoft
         Set<TicketStatus> arrived = EnumSet.of(TicketStatus.WITH_DATASOFT);
         plan.put(TicketAction.SEND_TO_DATASOFT, new Line(Role.CLIENT_SUPERVISOR, review, ",\"productId\":" + product.getId()));
@@ -177,7 +185,7 @@ class EveryActionInEveryStatusTest extends TicketFlow {
                 for (TicketStatus status : TicketStatus.values()) {
                     TicketAction action = entry.getKey();
                     Line line = entry.getValue();
-                    boolean mayDo = role == line.who() || role == Role.OVERALL_ADMIN;
+                    boolean mayDo = isFor(role, action, line) || role == Role.OVERALL_ADMIN;
                     int expected = !sees(role, line) ? 404 : !mayDo ? 403 : line.from().contains(status) ? 200 : 409;
                     int found = ask(role, expected == 200 ? ticketFor(action, line, status) : shared.get(action + " in " + status), action, line);
                     if (found != expected) {
@@ -227,7 +235,7 @@ class EveryActionInEveryStatusTest extends TicketFlow {
                 // Only the tickets inside the company. The buttons of Datasoft are in DisputeTest.
                 for (Role role : List.of(Role.ROOT_USER, Role.CLIENT_SUPERVISOR, Role.INTERNAL_SOLVER, Role.CLIENT_ADMIN, Role.OVERALL_ADMIN)) {
                     List<String> expected = plan.entrySet().stream().filter(line -> line.getValue().place() == Place.INSIDE || line.getValue().place() == Place.BACK)
-                            .filter(line -> (line.getValue().who() == role || role == Role.OVERALL_ADMIN) && line.getValue().from().contains(status))
+                            .filter(line -> (isFor(role, line.getKey(), line.getValue()) || role == Role.OVERALL_ADMIN) && line.getValue().from().contains(status))
                             .map(line -> line.getKey().name())
                             .filter(action -> !action.equals(withQuestion ? "ASK_REPORTER" : "ANSWER_REPORTER")).toList();
                     List<String> found = new ArrayList<>();
@@ -254,7 +262,7 @@ class EveryActionInEveryStatusTest extends TicketFlow {
                             continue;
                         }
                         List<String> expected = plan.entrySet().stream().filter(line -> fits(line.getKey(), line.getValue(), place, mustCheck))
-                                .filter(line -> (mainRole(line.getKey(), line.getValue(), place) == role || role == Role.OVERALL_ADMIN) && line.getValue().from().contains(status))
+                                .filter(line -> (isFor(role, line.getKey(), line.getValue(), place) || role == Role.OVERALL_ADMIN) && line.getValue().from().contains(status))
                                 .map(line -> line.getKey().name()).toList();
                         List<String> found = new ArrayList<>();
                         ticket(browsers.get(role), ticketNo).path("availableActions").forEach(action -> found.add(action.asString()));
@@ -266,14 +274,21 @@ class EveryActionInEveryStatusTest extends TicketFlow {
         }
     }
 
-    private static Role mainRole(TicketAction action, Line line, Place place) {
-        return action == TicketAction.CHANGE_DEADLINE && place == Place.GENERAL ? Role.DATASOFT_ADMIN : line.who();
+    private static boolean isFor(Role role, TicketAction action, Line line, Place place) {
+        return action == TicketAction.CHANGE_DEADLINE && place == Place.GENERAL ? role == Role.DATASOFT_ADMIN : isFor(role, action, line);
+    }
+
+    /** Two actions are for the Root User and for the supervisor. */
+    private static boolean isFor(Role role, TicketAction action, Line line) {
+        boolean forBoth = action == TicketAction.FEEDBACK_NOT_WORKING || action == TicketAction.REOPEN;
+        return role == line.who() || (forBoth && role == Role.CLIENT_SUPERVISOR);
     }
 
     /** Which actions of the plan are for a ticket at this place. */
     private static boolean fits(TicketAction action, Line line, Place place, boolean mustCheck) {
         return switch (action) {
             case REASSIGN_SUPERVISOR, REASSIGN_ANALYZER, ADMIN_SET_STATUS, ASK_CLIENT, ANSWER_CLIENT -> true;
+            case FEEDBACK_WORKS, FEEDBACK_NOT_WORKING, CONFIRM_CLOSE, REOPEN, RATE -> true;
             case CHANGE_DEADLINE -> true;
             // Nobody has it yet, so the Analyzer decides.
             case ROUTE_TO_PM, ROUTE_TO_GENERAL, RETURN -> place != Place.PM;

@@ -328,7 +328,8 @@ class TicketReads {
                 actions.contains(TicketAction.PLAN) || actions.contains(TicketAction.CHANGE_ASSIGNEES)
                         ? workload.forTicket(ticket.getTeam() == null ? null : ticket.getTeam().getId(), ticket.getId()) : List.of(),
                 actions.contains(TicketAction.REASSIGN_ANALYZER) ? others(analyzers.active(clientId), ticket.getAnalyzer()) : List.of(),
-                actions.contains(TicketAction.REASSIGN_PM) ? newPms(ticket) : List.of());
+                actions.contains(TicketAction.REASSIGN_PM) ? newPms(ticket) : List.of(),
+                actions.contains(TicketAction.REOPEN) ? rules.reopenDaysLeft(ticket).orElse(null) : null);
     }
 
     private static List<PersonChoice> others(List<AppUser> all, AppUser now) {

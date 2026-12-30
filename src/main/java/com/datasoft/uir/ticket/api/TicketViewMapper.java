@@ -17,6 +17,7 @@ import com.datasoft.uir.ticket.api.TicketView.ClientDispute;
 import com.datasoft.uir.ticket.api.TicketView.DatasoftDispute;
 import com.datasoft.uir.ticket.api.TicketView.Note;
 import com.datasoft.uir.ticket.api.TicketView.Question;
+import com.datasoft.uir.ticket.api.TicketView.Rating;
 import com.datasoft.uir.ticket.api.TicketView.ReturnInfo;
 import com.datasoft.uir.ticket.domain.ActorRole;
 import com.datasoft.uir.ticket.domain.InfoRequestKind;
@@ -28,6 +29,7 @@ import com.datasoft.uir.ticket.domain.TicketInfoRequest;
 import com.datasoft.uir.ticket.domain.TicketInfoRequestRepository;
 import com.datasoft.uir.ticket.domain.TicketNote;
 import com.datasoft.uir.ticket.domain.TicketNoteRepository;
+import com.datasoft.uir.ticket.domain.TicketRatingRepository;
 import com.datasoft.uir.ticket.domain.TicketReturn;
 import com.datasoft.uir.ticket.domain.TicketReturnRepository;
 import com.datasoft.uir.ticket.domain.TicketRoute;
@@ -54,11 +56,12 @@ class TicketViewMapper {
     private final TicketDisputeRepository disputes;
     private final TicketReturnRepository returns;
     private final TicketAssignmentRepository assignments;
+    private final TicketRatingRepository ratings;
     private final Clock clock;
 
     TicketViewMapper(ActionRules rules, TicketDeadlineRepository deadlines, TicketInfoRequestRepository questions, TicketNoteRepository notes,
             AttachmentRepository files, TicketDisputeRepository disputes, TicketReturnRepository returns, TicketAssignmentRepository assignments,
-            Clock clock) {
+            TicketRatingRepository ratings, Clock clock) {
         this.rules = rules;
         this.deadlines = deadlines;
         this.questions = questions;
@@ -67,6 +70,7 @@ class TicketViewMapper {
         this.disputes = disputes;
         this.returns = returns;
         this.assignments = assignments;
+        this.ratings = ratings;
         this.clock = clock;
     }
 
@@ -153,7 +157,7 @@ class TicketViewMapper {
                 People.withNow(ticket, false, c.adminsDecide(), reader), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(false, true), returned(c, true), forDatasoft(c.dispute(), reader), ticket.getHoldReasonCode(), solutionForDatasoft(ticket),
-                ticket.getCloseReason(), linkedForDatasoft(ticket), null, notes(ticket, reader, Visibility.DATASOFT, Visibility.BOTH), ticket.getDatasoftSummary(),
+                ticket.getCloseReason(), linkedForDatasoft(ticket), ratingForDatasoft(ticket), notes(ticket, reader, Visibility.DATASOFT, Visibility.BOTH), ticket.getDatasoftSummary(),
                 ticket.getRoute(), name(ticket.getAnalyzer()), name(ticket.getPm()), name(ticket.getGeneralAdmin()),
                 ticket.getTeam() == null ? null : ticket.getTeam().getName(), rules.available(reader, ticket));
     }
@@ -168,7 +172,7 @@ class TicketViewMapper {
                 withNow(People.withNow(ticket, false, c.adminsDecide(), reader), leads ? names(ticket) : List.of()), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(false, true), returned(c, true), forDatasoft(c.dispute(), reader), ticket.getHoldReasonCode(), solutionForDatasoft(ticket),
-                ticket.getCloseReason(), linkedForDatasoft(ticket), null, notes(ticket, reader, kinds), ticket.getDatasoftSummary(), ticket.getRoute(),
+                ticket.getCloseReason(), linkedForDatasoft(ticket), ratingForDatasoft(ticket), notes(ticket, reader, kinds), ticket.getDatasoftSummary(), ticket.getRoute(),
                 name(ticket.getAnalyzer()), name(ticket.getPm()), name(ticket.getGeneralAdmin()), ticket.getTeam() == null ? null : ticket.getTeam().getName(),
                 ticket.isPmCheckPending(), leads ? assignees(ticket) : List.of(), rules.available(reader, ticket));
     }
@@ -196,7 +200,7 @@ class TicketViewMapper {
                 c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
                 withNow(People.withNow(ticket, false, c.adminsDecide(), reader), List.of(mine.getDeveloper().getFullName())), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
-                c.questions(false, true), ticket.getHoldReasonCode(), solutionForDatasoft(ticket), ticket.getCloseReason(), linkedForDatasoft(ticket), null,
+                c.questions(false, true), ticket.getHoldReasonCode(), solutionForDatasoft(ticket), ticket.getCloseReason(), linkedForDatasoft(ticket), ratingForDatasoft(ticket),
                 ownNotes(ticket, reader), ticket.getDatasoftSummary(), name(ticket.getPm()), mine.getWorkStatus(), mine.getPendingReasonCode(),
                 mine.getPendingNote(), mine.getDoneNote(),
                 works.stream().map(row -> new DeveloperTicketView.OwnWork(row.getId(), !row.getDeveloper().getId().equals(reader.me().id()), row.getWorkStatus())).toList(),
@@ -228,6 +232,15 @@ class TicketViewMapper {
         return ticket.getLinkedTicket() == null || ticket.getLinkedTicket().getSentToDatasoftAt() == null ? null : linked(ticket);
     }
 
+    private Rating rating(Ticket ticket) {
+        return ratings.findById(ticket.getId()).map(row -> new Rating(row.getStars(), row.getComment(), row.getRatedAt())).orElse(null);
+    }
+
+    /** The stars for work inside the office are not for Datasoft (4.4). */
+    private Rating ratingForDatasoft(Ticket ticket) {
+        return ticket.getRoute() == TicketRoute.INTERNAL ? null : rating(ticket);
+    }
+
     private static String linked(Ticket ticket) {
         return ticket.getLinkedTicket() == null ? null : ticket.getLinkedTicket().getTicketNo();
     }
@@ -240,7 +253,7 @@ class TicketViewMapper {
                 c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
                 People.withNow(ticket, c.reporterIsAsked(), c.adminsDecide(), reader), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
-                c.questions(true, leads), returned(c, leads), forClient(c.dispute(), reader, leads), ticket.getHoldReasonCode(), ticket.getSolutionNote(), ticket.getCloseReason(), linked(ticket), null,
+                c.questions(true, leads), returned(c, leads), forClient(c.dispute(), reader, leads), ticket.getHoldReasonCode(), ticket.getSolutionNote(), ticket.getCloseReason(), linked(ticket), rating(ticket),
                 // The Root User sees that something happened, but not the notes (4.4).
                 reporter ? List.of() : notes(ticket, reader, Visibility.CLIENT, Visibility.BOTH), ticket.getSupervisor().getFullName(), name(ticket.getInternalSolver()),
                 reporter ? null : ticket.getHoldReasonText(), ticket.getInternalStartedAt() != null, ticket.getReporterFeedback(), ticket.getAutoCloseAt(),
@@ -253,7 +266,7 @@ class TicketViewMapper {
                 c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
                 withNow(People.withNow(ticket, c.reporterIsAsked(), c.adminsDecide(), reader), names(ticket)), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
-                c.questions(true, true), returned(c, true), forDatasoft(c.dispute(), reader), ticket.getHoldReasonCode(), ticket.getSolutionNote(), ticket.getCloseReason(), linked(ticket), null,
+                c.questions(true, true), returned(c, true), forDatasoft(c.dispute(), reader), ticket.getHoldReasonCode(), ticket.getSolutionNote(), ticket.getCloseReason(), linked(ticket), rating(ticket),
                 notes(ticket, reader, Visibility.values()), ticket.getDatasoftSummary(), ticket.getRoute(), name(ticket.getAnalyzer()), name(ticket.getPm()),
                 name(ticket.getGeneralAdmin()), ticket.getTeam() == null ? null : ticket.getTeam().getName(), ticket.isPmCheckPending(), assignees(ticket),
                 ticket.getSupervisor().getFullName(), name(ticket.getInternalSolver()), ticket.getHoldReasonText(), ticket.getInternalStartedAt() != null,

@@ -232,10 +232,11 @@ public class TicketController {
     record PmChoice(long id, @NotNull String fullName, Long teamId, String teamName, boolean suggested) {
     }
 
-    /** developers have names, so only someone who may plan this ticket gets them. */
+    /** developers have names, so only someone who may plan this ticket gets them. reopenDaysLeft: 0 is the last day, null when it is not possible. */
     record TicketChoices(List<PersonChoice> solvers, List<PersonChoice> supervisors, boolean supervisorIsOnLeave, List<DeadlineChoice> deadlines,
             List<ProductChoice> products, List<PmChoice> pms, List<PersonChoice> datasoftAdmins,
-            List<DeveloperWorkload> developers, List<PersonChoice> newAnalyzers, List<PersonChoice> newPms) {
+            List<DeveloperWorkload> developers, List<PersonChoice> newAnalyzers, List<PersonChoice> newPms,
+            Integer reopenDaysLeft) {
     }
 
     record DraftView(long id, Long productId, String title, String description, Priority urgency, Instant issueStartedAt, List<FileView> files,

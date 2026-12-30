@@ -12,23 +12,31 @@ import static com.datasoft.uir.ticket.domain.TicketStatus.WITH_INTERNAL_SOLVER;
 
 import com.datasoft.uir.common.error.ApiException;
 import com.datasoft.uir.common.error.ErrorCode;
+import com.datasoft.uir.common.settings.Setting;
+import com.datasoft.uir.common.settings.SettingsService;
 import com.datasoft.uir.dispute.DisputeStage;
 import com.datasoft.uir.dispute.ProblemOwner;
 import com.datasoft.uir.dispute.TicketDispute;
 import com.datasoft.uir.dispute.TicketDisputeRepository;
 import com.datasoft.uir.ticket.access.Reader;
+import com.datasoft.uir.ticket.domain.CloseReason;
 import com.datasoft.uir.ticket.domain.InfoRequestKind;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketAction;
 import com.datasoft.uir.ticket.domain.TicketInfoRequestRepository;
+import com.datasoft.uir.ticket.domain.TicketRatingRepository;
 import com.datasoft.uir.ticket.domain.TicketRoute;
 import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.Role;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
@@ -42,7 +50,7 @@ import org.springframework.stereotype.Component;
 public class ActionRules {
 
     /** What a rule may need to know, besides the ticket. */
-    record Facts(Ticket ticket, boolean reporterIsAsked, TicketDispute dispute) {
+    record Facts(Ticket ticket, boolean reporterIsAsked, TicketDispute dispute, boolean canReopen, boolean rated) {
 
         boolean disputeIsAt(DisputeStage stage) {
             return dispute != null && dispute.getStage() == stage;
@@ -61,6 +69,9 @@ public class ActionRules {
     private enum Who {
         REPORTER((reader, facts) -> reader.role() == Role.ROOT_USER && reader.is(facts.ticket().getReporter())),
         SUPERVISOR((reader, facts) -> reader.role() == Role.CLIENT_SUPERVISOR && reader.is(facts.ticket().getSupervisor())),
+        /** The person who reported it, or the supervisor. Each needs the right of the own role. */
+        REPORTER_OR_SUPERVISOR((reader, facts) -> (REPORTER.fits.test(reader, facts) && reader.may("TICKET_CREATE"))
+                || (SUPERVISOR.fits.test(reader, facts) && reader.may("TICKET_REVIEW"))),
         /** An Internal Solver, or a supervisor who solves it. */
         SOLVER((reader, facts) -> reader.ofClient() && reader.is(facts.ticket().getInternalSolver())),
         DATASOFT_ADMIN((reader, facts) -> reader.role() == Role.DATASOFT_ADMIN),
@@ -158,6 +169,14 @@ public class ActionRules {
         rule(TicketAction.SOLVE_INSIDE, Who.SOLVER, "TICKET_SOLVE_INSIDE", work, ActionRules::inside);
         rule(TicketAction.SEND_BACK, Who.SOLVER, "TICKET_SOLVE_INSIDE", work, ActionRules::inside);
         rule(TicketAction.REASSIGN_SUPERVISOR, Who.CLIENT_ADMIN, null, EnumSet.complementOf(EnumSet.of(TicketStatus.CLOSED)), facts -> true);
+        // After the problem is solved (5.6)
+        Set<TicketStatus> solved = EnumSet.of(TicketStatus.SOLVED);
+        Set<TicketStatus> closed = EnumSet.of(TicketStatus.CLOSED);
+        rule(TicketAction.FEEDBACK_WORKS, Who.REPORTER, "TICKET_CREATE", solved, facts -> facts.ticket().getReporterFeedback() == null);
+        rule(TicketAction.FEEDBACK_NOT_WORKING, Who.REPORTER_OR_SUPERVISOR, null, solved, facts -> true);
+        rule(TicketAction.CONFIRM_CLOSE, Who.SUPERVISOR, "TICKET_CLOSE", solved, facts -> true);
+        rule(TicketAction.REOPEN, Who.REPORTER_OR_SUPERVISOR, null, closed, Facts::canReopen);
+        rule(TicketAction.RATE, Who.REPORTER, "TICKET_CREATE", closed, facts -> !facts.rated() && facts.ticket().getCloseReason() != CloseReason.REJECTED);
         // Datasoft (5.3 and 5.5)
         Set<TicketStatus> arrived = EnumSet.of(WITH_DATASOFT);
         Set<TicketStatus> notClosed = EnumSet.complementOf(EnumSet.of(TicketStatus.CLOSED));
@@ -203,14 +222,32 @@ public class ActionRules {
 
     private final TicketInfoRequestRepository questions;
     private final TicketDisputeRepository disputes;
+    private final TicketRatingRepository ratings;
+    private final SettingsService settings;
+    private final Clock clock;
 
-    public ActionRules(TicketInfoRequestRepository questions, TicketDisputeRepository disputes) {
+    public ActionRules(TicketInfoRequestRepository questions, TicketDisputeRepository disputes, TicketRatingRepository ratings, SettingsService settings, Clock clock) {
         this.questions = questions;
         this.disputes = disputes;
+        this.ratings = ratings;
+        this.settings = settings;
+        this.clock = clock;
     }
 
     private Facts facts(Ticket ticket) {
-        return new Facts(ticket, questions.open(ticket.getId(), InfoRequestKind.REPORTER).isPresent(), disputes.ofTicket(ticket.getId()).orElse(null));
+        boolean closed = ticket.getStatus() == TicketStatus.CLOSED;
+        return new Facts(ticket, questions.open(ticket.getId(), InfoRequestKind.REPORTER).isPresent(), disputes.ofTicket(ticket.getId()).orElse(null),
+                reopenDaysLeft(ticket).isPresent(), closed && ratings.existsById(ticket.getId()));
+    }
+
+    /** Whole days in the time of the office: 0 means that today is the last day. Empty when it is too late, or not closed. */
+    public Optional<Integer> reopenDaysLeft(Ticket ticket) {
+        if (ticket.getStatus() != TicketStatus.CLOSED) {
+            return Optional.empty();
+        }
+        long passed = ChronoUnit.DAYS.between(LocalDate.ofInstant(ticket.getClosedAt(), settings.zone()), LocalDate.ofInstant(clock.instant(), settings.zone()));
+        int left = (int) (settings.number(Setting.REOPEN_WINDOW_DAYS) - passed);
+        return left < 0 ? Optional.empty() : Optional.of(left);
     }
 
     /** The buttons of this person, in the order of the enum. */
@@ -228,6 +265,13 @@ public class ActionRules {
         }
         if (action == TicketAction.SEND_TO_DATASOFT && facts.decidedFor(ProblemOwner.CLIENT)) {
             throw new ApiException(ErrorCode.DISPUTE_DECIDED, "It was decided that " + ticket.getClient().getName() + " solves this ticket.");
+        }
+        if (action == TicketAction.REOPEN && ticket.getStatus() == TicketStatus.CLOSED && !facts.canReopen()) {
+            throw new ApiException(ErrorCode.REOPEN_WINDOW_PASSED,
+                    "This ticket was closed more than " + settings.number(Setting.REOPEN_WINDOW_DAYS) + " days ago. Please report the problem again.");
+        }
+        if (action == TicketAction.RATE && ticket.getStatus() == TicketStatus.CLOSED && !isPossible(rule, facts)) {
+            throw new ApiException(ErrorCode.ACTION_NOT_ALLOWED, facts.rated() ? "This ticket has its stars already." : "A rejected ticket gets no stars.");
         }
         if (!isPossible(rule, facts)) {
             throw ticket.getStatus() == TicketStatus.CLOSED
