@@ -98,12 +98,15 @@ public class ChatService {
         if (where == null) {
             return new PageResponse<>(List.of(), paging.page(), paging.size(), 0);
         }
-        String from = " FROM ChatMessage m JOIN m.ticket t WHERE m.id = (SELECT MAX(x.id) FROM ChatMessage x WHERE x.ticket.id = t.id AND x.channel = m.channel) AND " + where;
-        TypedQuery<ChatMessage> query = em.createQuery("SELECT m" + from.replace("FROM ChatMessage m JOIN m.ticket t", "FROM ChatMessage m JOIN FETCH m.sender JOIN FETCH m.ticket t") + " ORDER BY m.id DESC", ChatMessage.class);
-        TypedQuery<Long> count = em.createQuery("SELECT COUNT(m)" + from, Long.class);
+        // First only the numbers: sorting whole messages would take too long.
+        String newest = "SELECT MAX(m.id) AS id FROM ChatMessage m JOIN m.ticket t WHERE " + where + " GROUP BY t.id, m.channel";
+        TypedQuery<Long> query = em.createQuery(newest + " ORDER BY MAX(m.id) DESC", Long.class);
+        TypedQuery<Long> count = em.createQuery("SELECT COUNT(n.id) FROM (" + newest + ") n", Long.class);
         access.setValues(query, reader);
         access.setValues(count, reader);
-        List<ChatMessage> last = query.setFirstResult(paging.page() * paging.size()).setMaxResults(paging.size()).getResultList();
+        List<Long> ids = query.setFirstResult(paging.page() * paging.size()).setMaxResults(paging.size()).getResultList();
+        List<ChatMessage> last = ids.isEmpty() ? List.of() : em.createQuery("SELECT m FROM ChatMessage m JOIN FETCH m.sender JOIN FETCH m.ticket WHERE m.id IN :ids ORDER BY m.id DESC", ChatMessage.class)
+                .setParameter("ids", ids).getResultList();
         Map<String, Integer> unread = unread(reader, last.stream().map(message -> message.getTicket().getId()).toList());
         ChatAccess.Known known = access.known(last.stream().map(ChatMessage::getTicket).toList());
         return new PageResponse<>(last.stream().map(message -> row(message.getTicket(), message.getChannel(), message, reader, unread, known)).toList(), paging.page(), paging.size(),

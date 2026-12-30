@@ -7,6 +7,7 @@ import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -30,6 +31,8 @@ import org.springframework.stereotype.Component;
 @Component
 class ReportFiles {
 
+    private static final Charset LETTERS = Charset.forName("windows-1252");
+
     /** One part of the report. Every row has as many cells as the head. */
     private record Table(String title, List<String> head, List<List<Object>> rows) {
     }
@@ -47,7 +50,7 @@ class ReportFiles {
             week.values().forEach(value -> row.add(value.tickets()));
             return row;
         }).toList()));
-        all.add(new Table("Solved before the deadline", List.of("Priority", "In time", "Tickets", "Goal"), report.inTimeByPriority().stream()
+        all.add(new Table("Solved before the deadline", List.of("Priority", "In time", "Deadlines", "Goal"), report.inTimeByPriority().stream()
                 .map(row -> List.<Object>of(word(row.priority().name()), row.percentInTime() == null ? "No ticket yet" : row.percentInTime() + "%", row.tickets(), row.goal())).toList()));
         if (developers != null) {
             all.add(new Table("By developer", List.of("Developer", "Solved", "Average time", "Late", "Opened again"), developers.stream()
@@ -116,7 +119,7 @@ class ReportFiles {
             PdfWriter.getInstance(page, out);
             page.open();
             page.add(new Paragraph("Universal Issue Register", FontFactory.getFont(FontFactory.HELVETICA, 10)));
-            page.add(new Paragraph(heading, FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16)));
+            page.add(new Paragraph(readable(heading), FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16)));
             for (Table table : tables(report, developers)) {
                 Paragraph title = new Paragraph(table.title(), FontFactory.getFont(FontFactory.HELVETICA_BOLD, 12));
                 title.setSpacingBefore(18);
@@ -129,12 +132,25 @@ class ReportFiles {
                 table.rows().forEach(row -> row.forEach(value -> grid.addCell(cell(value.toString(), false))));
                 page.add(grid);
             }
+            if (tables(report, developers).stream().anyMatch(table -> table.head().stream().anyMatch(ReportFiles::isUnknown)
+                    || table.rows().stream().anyMatch(row -> row.stream().anyMatch(value -> isUnknown(value.toString())))) || isUnknown(heading)) {
+                page.add(new Paragraph("A question mark stands for a letter that this PDF cannot show. The Excel file has all letters.", FontFactory.getFont(FontFactory.HELVETICA, 9)));
+            }
         }
         return out.toByteArray();
     }
 
+    /** The letters of the built-in PDF font. Others, for example Bangla, would silently disappear. */
+    private static boolean isUnknown(String text) {
+        return !LETTERS.newEncoder().canEncode(text);
+    }
+
+    private static String readable(String text) {
+        return new String(text.getBytes(LETTERS), LETTERS);
+    }
+
     private static PdfPCell cell(String text, boolean head) {
-        PdfPCell cell = new PdfPCell(new Phrase(text, FontFactory.getFont(head ? FontFactory.HELVETICA_BOLD : FontFactory.HELVETICA, 9)));
+        PdfPCell cell = new PdfPCell(new Phrase(readable(text), FontFactory.getFont(head ? FontFactory.HELVETICA_BOLD : FontFactory.HELVETICA, 9)));
         cell.setPadding(5);
         cell.setBorderColor(new Color(200, 210, 220));
         if (head) {

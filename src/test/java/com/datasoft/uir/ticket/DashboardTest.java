@@ -8,11 +8,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.datasoft.uir.ticket.api.TicketGroup;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.Role;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
@@ -152,7 +156,83 @@ class DashboardTest extends TicketFlow {
         as(Role.CLIENT_ADMIN).get("/tickets?group=TO_DECIDE").andExpect(jsonPath("$.total").value(1));
     }
 
+    /** A group can tell what a view hides: a question inside the client's office, or a dispute that is not for developers. */
+    @Test
+    void aGroupOfAnotherRoleIsRefused() throws Exception {
+        many();
+        for (Role role : browsers.keySet()) {
+            Set<String> own = new HashSet<>();
+            JsonNode dashboard = dashboard(role);
+            for (String part : List.of("cards", "sections")) {
+                dashboard.path(part).forEach(one -> own.add(one.path("filter").asString("")));
+            }
+            for (TicketGroup group : TicketGroup.values()) {
+                as(role).get("/tickets?group=" + group).andExpect(status().is(own.contains("group=" + group) ? 200 : 400));
+            }
+        }
+        for (String group : List.of("REPORTER_MUST_ANSWER", "NOT_CHECKED", "INSIDE")) {
+            as(Role.ISSUE_ANALYZER).get("/tickets?group=" + group).andExpect(status().isBadRequest());
+        }
+        as(Role.DEVELOPER).get("/tickets?group=DISPUTED").andExpect(status().isBadRequest());
+    }
+
+    /** Datasoft had the ticket, gave it back, and now the client's own solver is late. That is not for Datasoft (4.4). */
+    @Test
+    void lateWorkInsideTheClientIsNotShownToDatasoft() throws Exception {
+        String ticketNo = planned("Went back");
+        jdbc.sql("UPDATE ticket_deadline SET started_at = '2026-12-01', remind_50_at = '2026-12-01', remind_75_at = '2026-12-01', due_at = '2026-12-02' WHERE ticket_id = (SELECT id FROM ticket WHERE ticket_no = ?)")
+                .param(ticketNo).update();
+        jdbc.sql("UPDATE ticket SET due_at = '2026-12-02', route = 'INTERNAL', status = 'WITH_INTERNAL_SOLVER', pm_id = NULL WHERE ticket_no = ?").param(ticketNo).update();
+        assertThat(card(dashboard(Role.CLIENT_SUPERVISOR), "LATE")).isEqualTo(1);
+        as(Role.CLIENT_SUPERVISOR).get("/tickets?q=" + ticketNo).andExpect(jsonPath("$.items[0].late").value(true));
+        as(Role.ISSUE_ANALYZER).get("/tickets?q=" + ticketNo).andExpect(jsonPath("$.items[0].late").value(false)).andExpect(jsonPath("$.items[0].dueAt").isEmpty());
+        as(Role.CLIENT_SUPERVISOR).get("/tickets/" + ticketNo).andExpect(jsonPath("$.dueAt").isNotEmpty());
+        as(Role.ISSUE_ANALYZER).get("/tickets/" + ticketNo).andExpect(jsonPath("$.dueAt").isEmpty()).andExpect(jsonPath("$.late").value(false));
+        as(Role.ISSUE_ANALYZER).get("/tickets?late=true&q=" + ticketNo).andExpect(jsonPath("$.total").value(0));
+        as(Role.DATASOFT_ADMIN).get("/tickets?group=LATE&q=" + ticketNo).andExpect(jsonPath("$.total").value(0));
+    }
+
+    private List<String> steps(Role role, String ticketNo) throws Exception {
+        List<String> line = new ArrayList<>();
+        as(role).read(as(role).get("/tickets/" + ticketNo + "/tracking").andExpect(status().isOk())).path("steps").forEach(step -> line.add(step.path("label").asString() + " " + step.path("state").asString()));
+        return line;
+    }
+
+    @Test
+    void aPauseDoesNotTakeTheProgressBack() throws Exception {
+        String ticketNo = planned("Pause");
+        List<String> before = List.of("Submitted DONE", "Reviewed DONE", "With Datasoft NOW", "In Progress TODO", "Solved TODO", "Closed TODO");
+        List<String> working = List.of("Submitted DONE", "Reviewed DONE", "With Datasoft DONE", "In Progress NOW", "Solved TODO", "Closed TODO");
+        assertThat(steps(Role.ROOT_USER, ticketNo)).isEqualTo(before);
+        act(as(Role.DEVELOPER), ticketNo, "set-work-status", "\"workStatus\":\"WORKING\"").andExpect(status().isOk());
+        assertThat(steps(Role.ROOT_USER, ticketNo)).isEqualTo(working);
+        act(as(Role.ISSUE_ANALYZER), ticketNo, "ask-client", "\"question\":\"When?\"").andExpect(status().isOk());
+        assertThat(steps(Role.ROOT_USER, ticketNo)).isEqualTo(working);
+        act(as(Role.CLIENT_SUPERVISOR), ticketNo, "answer-client", "\"answer\":\"Now\"").andExpect(status().isOk());
+        act(as(Role.DEVELOPER), ticketNo, "set-work-status", "\"workStatus\":\"PENDING\",\"pendingReason\":\"OTHER\",\"note\":\"n\"").andExpect(jsonPath("$.status").value("ON_HOLD"));
+        assertThat(steps(Role.ROOT_USER, ticketNo)).isEqualTo(working);
+        assertThat(steps(Role.PROJECT_MANAGER, ticketNo)).isEqualTo(working);
+    }
+
     // ---- search and filters (UC24)
+
+    @Test
+    void aFilterNeverOpensAnotherCompany() throws Exception {
+        sent("Own");
+        String own = "/tickets?clientId=" + client.getId();
+        String product = "/tickets?productId=" + this.product.getId();
+        Browser analyst = as(Role.ISSUE_ANALYZER);
+        for (String path : List.of(own, product)) {
+            as(Role.CLIENT_SUPERVISOR).get(path).andExpect(jsonPath("$.total").value(1));
+            analyst.get(path).andExpect(jsonPath("$.total").value(1));
+        }
+        newCompany();
+        Browser stranger = logIn(supervisor);
+        for (String path : List.of(own, product)) {
+            stranger.get(path).andExpect(jsonPath("$.total").value(0));
+        }
+        analyst.get("/tickets?clientId=" + client.getId()).andExpect(jsonPath("$.total").value(0));
+    }
 
     @Test
     void searchFindsOnlyOwnTickets() throws Exception {
@@ -220,13 +300,15 @@ class DashboardTest extends TicketFlow {
                     INSERT INTO ticket_assignment (ticket_id, developer_id, work_status, assigned_by, assigned_at)
                     SELECT id, ?, IF(solved_at IS NULL, 'WORKING', 'DONE'), ?, submitted_at FROM ticket
                     WHERE ticket_no LIKE 'BIG-%' AND (solved_at IS NOT NULL OR SUBSTRING(ticket_no, 5) % 400 = 0)""").params(developer.getId(), pm.getId()).update();
+            jdbc.sql("INSERT INTO chat_message (ticket_id, channel, sender_id, client_msg_id, body, created_at) SELECT id, 'CLIENT_DATASOFT', ?, UUID(), 'Hello', submitted_at FROM ticket WHERE ticket_no LIKE 'BIG-%'")
+                    .param(supervisor.getId()).update();
             // Real use has numbers about the tables. Right after a big insert, MySQL does not know them yet.
-            jdbc.sql("ANALYZE TABLE ticket, ticket_deadline, ticket_assignment").query(row -> {
+            jdbc.sql("ANALYZE TABLE ticket, ticket_deadline, ticket_assignment, chat_message").query(row -> {
             });
             Map<String, Long> slow = new LinkedHashMap<>();
             for (Role role : browsers.keySet()) {
                 List<String> paths = role == Role.DEVELOPER ? List.of("/my-work", "/tickets")
-                        : List.of("/dashboard", "/tickets?size=100", "/tickets?sort=PRIORITY", "/tickets?sort=TITLE&status=CLOSED", "/tickets?q=number 99", "/tickets?group=LATE", "/ticket-filters", "/chats");
+                        : List.of("/dashboard", "/tickets?size=100", "/tickets?sort=PRIORITY", "/tickets?sort=TITLE&status=CLOSED", "/tickets?q=number 99", "/tickets?late=true", "/ticket-filters", "/chats");
                 for (String path : paths) {
                     time(role, path, slow);
                 }
@@ -238,7 +320,7 @@ class DashboardTest extends TicketFlow {
             time(Role.OVERALL_ADMIN, "/admin/audit-log?size=100", slow);
             assertThat(slow).isEmpty();
         } finally {
-            for (String table : List.of("ticket_assignment", "ticket_deadline")) {
+            for (String table : List.of("chat_message", "ticket_assignment", "ticket_deadline")) {
                 jdbc.sql("DELETE x FROM " + table + " x JOIN ticket t ON t.id = x.ticket_id WHERE t.ticket_no LIKE 'BIG-%'").update();
             }
             jdbc.sql("DELETE FROM ticket WHERE ticket_no LIKE 'BIG-%'").update();

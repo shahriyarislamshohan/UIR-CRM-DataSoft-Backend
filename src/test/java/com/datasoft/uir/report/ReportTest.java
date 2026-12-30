@@ -193,6 +193,59 @@ class ReportTest extends TicketFlow {
         }
     }
 
+    /** Two rounds: only the one who did the work before the client opened the ticket again is counted. */
+    @Test
+    void openedAgainCountsForTheLastWorkOnly() throws Exception {
+        AppUser second = person(Role.DEVELOPER, null);
+        long ticket = ticket("DATASOFT_DEV", "2026-12-07 04:00:00", null);
+        work(ticket, developer, "2026-12-07 05:00:00", "2026-12-10 04:00:00");
+        // The step that opens it again also ends the work.
+        work(ticket, second, "2026-12-10 04:00:00", "2026-12-21 04:00:00");
+        reopened(ticket, "BOTH");
+        JsonNode rows = logInAndRead(pm);
+        assertThat(rows).hasSize(1);
+        assertThat(rows.path(0).path("fullName").asString()).isEqualTo(second.getFullName());
+        assertThat(rows.path(0).path("reopened").asInt()).isEqualTo(1);
+    }
+
+    /** One client chosen: also the developers and the heading of the file are only about this client. */
+    @Test
+    void oneClientMeansTheWholeReport() throws Exception {
+        work(ticket("DATASOFT_DEV", "2026-12-07 04:00:00", "2026-12-07 08:00:00"), developer, "2026-12-07 05:00:00", null);
+        String own = client.getName();
+        String mine = "&clientId=" + client.getId();
+        AppUser first = pm;
+        newCompany();
+        String other = "&clientId=" + client.getId();
+        Browser browser = logIn(first);
+        browser.get("/reports/developers" + DECEMBER + mine).andExpect(jsonPath("$", hasSize(1)));
+        browser.get("/reports/developers" + DECEMBER + other).andExpect(jsonPath("$", hasSize(0)));
+        assertThat(file(browser, mine)).contains(own, developer.getFullName());
+        // The name of a company without own tickets stays unknown.
+        assertThat(file(browser, other)).doesNotContain(client.getName(), developer.getFullName());
+    }
+
+    private String file(Browser browser, String more) throws Exception {
+        return ReportText.read("xlsx", browser.get("/reports/summary/export" + DECEMBER + more + "&format=xlsx").andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+    }
+
+    /** The ticket went to another PM, but the team still has the first one. */
+    @Test
+    void aPmSeesTicketsThatWereHandedOver() throws Exception {
+        long ticket = ticket("DATASOFT_DEV", "2026-12-07 04:00:00", null);
+        AppUser next = person(Role.PROJECT_MANAGER, null);
+        jdbc.sql("UPDATE ticket SET pm_id = ? WHERE id = ?").params(next.getId(), ticket).update();
+        assertThat(card(summary(logIn(next), DECEMBER), "RECEIVED")).isEqualTo("1");
+    }
+
+    @Test
+    void lettersThatThePdfCannotShowAreNotLostSilently() throws Exception {
+        ticket("DATASOFT_DEV", "2026-12-07 04:00:00", null);
+        jdbc.sql("UPDATE client SET name = ? WHERE id = ?").params("\u09ac\u09bf " + client.getId(), client.getId()).update();
+        byte[] pdf = logIn(pm).get("/reports/summary/export" + DECEMBER + "&format=pdf").andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(ReportText.read("pdf", pdf)).contains("?? " + client.getId(), "The Excel file has all letters.");
+    }
+
     private JsonNode logInAndRead(AppUser user) throws Exception {
         Browser browser = logIn(user);
         return browser.read(browser.get("/reports/developers" + DECEMBER).andExpect(status().isOk()));

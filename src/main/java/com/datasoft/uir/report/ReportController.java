@@ -41,8 +41,12 @@ public class ReportController {
     }
 
     @GetMapping("/reports/developers")
-    List<DeveloperReportRow> reportByDeveloper(@Me CurrentUser me, @RequestParam LocalDate from, @RequestParam LocalDate to) {
-        return reports.developers(me, from, to);
+    List<DeveloperReportRow> reportByDeveloper(
+            @Me CurrentUser me,
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(required = false) Long clientId) {
+        return reports.developers(me, from, to, clientId);
     }
 
     @GetMapping("/reports/summary/export")
@@ -54,8 +58,9 @@ public class ReportController {
             @RequestParam ExportFormat format) {
         ReportSummary report = reports.summary(me, from, to, clientId);
         boolean names = (me.role() == Role.PROJECT_MANAGER || me.role() == Role.OVERALL_ADMIN) && me.permissions().contains("REPORT_DEVELOPER");
-        List<DeveloperReportRow> developers = names ? reports.developers(me, from, to) : null;
-        String heading = "Report from " + from + " to " + to;
+        List<DeveloperReportRow> developers = names ? reports.developers(me, from, to, clientId) : null;
+        String client = reports.clientName(me, from, to, clientId);
+        String heading = "Report from " + from + " to " + to + (client == null ? "" : ", " + client);
         byte[] file = format == ExportFormat.xlsx ? files.excel(heading, report, developers) : files.pdf(heading, report, developers);
         String name = "uir-report-" + from + "-" + to + "." + format;
         return ResponseEntity.ok()

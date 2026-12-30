@@ -85,7 +85,7 @@ class TicketViewMapper {
     }
 
     /** What every reader may know. */
-    private record Common(Priority priority, String reason, boolean stopped, boolean late, boolean near, List<TicketInfoRequest> questions,
+    private record Common(Priority priority, Instant dueAt, String reason, boolean stopped, boolean late, boolean near, List<TicketInfoRequest> questions,
             Map<Long, List<FileView>> answerFiles, List<FileView> files, TicketDispute dispute, TicketReturn returned) {
 
         boolean adminsDecide() {
@@ -103,14 +103,16 @@ class TicketViewMapper {
         }
     }
 
-    private Common common(Ticket ticket) {
+    /** The deadline of work inside the client's office is not for Datasoft (4.4), also when the ticket was there before. */
+    private Common common(Ticket ticket, Reader reader) {
         Instant now = clock.instant();
-        TicketDeadline deadline = deadlines.active(List.of(ticket.getId())).stream().findFirst().orElse(null);
+        boolean hidden = ticket.getRoute() == TicketRoute.INTERNAL && !reader.ofClient() && !reader.isOverallAdmin();
+        TicketDeadline deadline = hidden ? null : deadlines.active(List.of(ticket.getId())).stream().findFirst().orElse(null);
         Map<Long, List<FileView>> answers = files.ofTicket(ticket.getId(), List.of(AttachmentOwner.INFO)).stream()
                 .collect(Collectors.groupingBy(row -> row.getInfoRequest().getId(), Collectors.mapping(FileService::view, Collectors.toList())));
         List<Attachment> own = files.ofTicket(ticket.getId(), List.of(AttachmentOwner.TICKET));
         return new Common(ticket.getPriority() == null ? ticket.getReportedUrgency() : ticket.getPriority(),
-                deadline == null ? null : deadline.getChangeReason(), deadline != null && deadline.getPausedAt() != null,
+                hidden ? null : ticket.getDueAt(), deadline == null ? null : deadline.getChangeReason(), deadline != null && deadline.getPausedAt() != null,
                 deadline != null && DeadlineService.lateAt(deadline, now), deadline != null && DeadlineService.nearAt(deadline, now),
                 questions.ofTicket(ticket.getId()), answers, own.stream().map(FileService::view).toList(),
                 disputes.ofTicket(ticket.getId()).orElse(null), returns.newest(ticket.getId()).orElse(null));
@@ -151,9 +153,9 @@ class TicketViewMapper {
     }
 
     private DatasoftTicketView forDatasoft(Ticket ticket, Reader reader) {
-        Common c = common(ticket);
+        Common c = common(ticket, reader);
         return new DatasoftTicketView(ticket.getTicketNo(), ticket.getTitle(), ticket.getClientProduct().getName(), ticket.getClient().getName(), ticket.getStatus(),
-                c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
+                c.priority(), ticket.getPriority() != null, c.dueAt(), c.reason(), c.stopped(), c.late(), c.near(),
                 People.withNow(ticket, false, c.adminsDecide(), reader), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(false, true), returned(c, true), forDatasoft(c.dispute(), reader), ticket.getHoldReasonCode(), solutionForDatasoft(ticket),
@@ -163,12 +165,12 @@ class TicketViewMapper {
     }
 
     private PmTicketView forPm(Ticket ticket, Reader reader) {
-        Common c = common(ticket);
+        Common c = common(ticket, reader);
         // A PM who is only asked for an opinion leads another team, so the names of the developers are not for them (4.4).
         boolean leads = reader.seesDevelopersOf(ticket);
         Visibility[] kinds = leads ? new Visibility[] {Visibility.DATASOFT, Visibility.PM_TEAM, Visibility.BOTH} : new Visibility[] {Visibility.DATASOFT, Visibility.BOTH};
         return new PmTicketView(ticket.getTicketNo(), ticket.getTitle(), ticket.getClientProduct().getName(), ticket.getClient().getName(), ticket.getStatus(),
-                c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
+                c.priority(), ticket.getPriority() != null, c.dueAt(), c.reason(), c.stopped(), c.late(), c.near(),
                 withNow(People.withNow(ticket, false, c.adminsDecide(), reader), leads ? names(ticket) : List.of()), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(false, true), returned(c, true), forDatasoft(c.dispute(), reader), ticket.getHoldReasonCode(), solutionForDatasoft(ticket),
@@ -192,12 +194,12 @@ class TicketViewMapper {
     }
 
     private DeveloperTicketView forDeveloper(Ticket ticket, Reader reader) {
-        Common c = common(ticket);
+        Common c = common(ticket, reader);
         List<TicketAssignment> all = assignments.active(ticket.getId());
         List<TicketAssignment> works = reader.worksOf(all);
         TicketAssignment mine = works.getFirst();
         return new DeveloperTicketView(ticket.getTicketNo(), ticket.getTitle(), ticket.getClientProduct().getName(), ticket.getClient().getName(), ticket.getStatus(),
-                c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
+                c.priority(), ticket.getPriority() != null, c.dueAt(), c.reason(), c.stopped(), c.late(), c.near(),
                 withNow(People.withNow(ticket, false, c.adminsDecide(), reader), List.of(mine.getDeveloper().getFullName())), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(false, true), ticket.getHoldReasonCode(), solutionForDatasoft(ticket), ticket.getCloseReason(), linkedForDatasoft(ticket), ratingForDatasoft(ticket),
@@ -247,11 +249,11 @@ class TicketViewMapper {
     }
 
     private ClientTicketView forClient(Ticket ticket, Reader reader) {
-        Common c = common(ticket);
+        Common c = common(ticket, reader);
         boolean reporter = reader.role() == Role.ROOT_USER;
         boolean leads = reader.role() == Role.CLIENT_SUPERVISOR || reader.role() == Role.CLIENT_ADMIN;
         return new ClientTicketView(ticket.getTicketNo(), ticket.getTitle(), ticket.getClientProduct().getName(), ticket.getClient().getName(), ticket.getStatus(),
-                c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
+                c.priority(), ticket.getPriority() != null, c.dueAt(), c.reason(), c.stopped(), c.late(), c.near(),
                 People.withNow(ticket, c.reporterIsAsked(), c.adminsDecide(), reader), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(true, leads), returned(c, leads), forClient(c.dispute(), reader, leads), ticket.getHoldReasonCode(), ticket.getSolutionNote(), ticket.getCloseReason(), linked(ticket), rating(ticket),
@@ -262,9 +264,9 @@ class TicketViewMapper {
     }
 
     private AdminTicketView forOverallAdmin(Ticket ticket, Reader reader) {
-        Common c = common(ticket);
+        Common c = common(ticket, reader);
         return new AdminTicketView(ticket.getTicketNo(), ticket.getTitle(), ticket.getClientProduct().getName(), ticket.getClient().getName(), ticket.getStatus(),
-                c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
+                c.priority(), ticket.getPriority() != null, c.dueAt(), c.reason(), c.stopped(), c.late(), c.near(),
                 withNow(People.withNow(ticket, c.reporterIsAsked(), c.adminsDecide(), reader), names(ticket)), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(true, true), returned(c, true), forDatasoft(c.dispute(), reader), ticket.getHoldReasonCode(), ticket.getSolutionNote(), ticket.getCloseReason(), linked(ticket), rating(ticket),

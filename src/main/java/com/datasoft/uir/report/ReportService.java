@@ -90,7 +90,8 @@ public class ReportService {
                 values.put("client", clientId);
             }
             if (me.role() == Role.PROJECT_MANAGER) {
-                rules.add("t.team_id IN (SELECT p.id FROM project_team p WHERE p.pm_id IN (:pms))");
+                // Also tickets that were handed over to this PM, while the team still has another one.
+                rules.add("(t.pm_id IN (:pms) OR t.team_id IN (SELECT p.id FROM project_team p WHERE p.pm_id IN (:pms)))");
                 values.put("pms", backups.actingIds(me.id()));
             } else if (me.role() != Role.DATASOFT_ADMIN && me.role() != Role.OVERALL_ADMIN) {
                 // Someone else at Datasoft who was given the right to see reports.
@@ -112,6 +113,15 @@ public class ReportService {
     public ReportSummary summary(CurrentUser me, LocalDate from, LocalDate to, Long clientId) {
         Scope scope = scope(me, from, to, clientId);
         return new ReportSummary(cards(scope), weeks(scope, from, to), inTime(scope), scope.ofClient() ? "Who solved our tickets" : "Tickets by client");
+    }
+
+    /** For the heading of a file. null for all companies, and for a company that this person has no ticket of. */
+    public String clientName(CurrentUser me, LocalDate from, LocalDate to, Long clientId) {
+        Scope scope = scope(me, from, to, clientId);
+        if (!scope.values().containsKey("client")) {
+            return null;
+        }
+        return query("SELECT c.name FROM client c WHERE c.id = :client AND EXISTS (SELECT 1 FROM ticket t WHERE " + scope.tickets() + ")", scope).query(String.class).optional().orElse(null);
     }
 
     // ---- the five numbers
@@ -212,11 +222,11 @@ public class ReportService {
     // ---- by developer
 
     /** Only for the PM of the team and the Overall Administrator, whatever the rights of the roles say (4.2, rule 3). */
-    public List<DeveloperReportRow> developers(CurrentUser me, LocalDate from, LocalDate to) {
+    public List<DeveloperReportRow> developers(CurrentUser me, LocalDate from, LocalDate to, Long clientId) {
         if (me.role() != Role.PROJECT_MANAGER && me.role() != Role.OVERALL_ADMIN) {
             throw new ApiException(ErrorCode.FORBIDDEN, "Only a Project Manager and the Overall Administrator see this report.");
         }
-        Scope scope = scope(me, from, to, null);
+        Scope scope = scope(me, from, to, clientId);
         // Who finished the work before the ticket was solved. After "still not working", the work of the first time is over and does not count twice.
         String work = " FROM ticket_assignment a JOIN ticket t ON t.id = a.ticket_id JOIN app_user u ON u.id = a.developer_id WHERE a.work_status = 'DONE' AND " + scope.tickets();
         record Line(String name, long solved, Double average) {
@@ -232,7 +242,9 @@ public class ReportService {
                 + "JOIN app_user u ON u.id = a.developer_id WHERE d.state = 'MISSED' AND d.ended_at >= :from AND d.ended_at < :to AND a.assigned_at <= d.due_at AND (a.ended_at IS NULL OR a.ended_at > d.due_at) AND "
                 + scope.tickets() + scope.sinceArrival("d.started_at") + " GROUP BY u.id, u.full_name", scope, names);
         Map<Long, Long> reopened = numbers("SELECT u.id, u.full_name, COUNT(DISTINCT t.id) FROM ticket_event e JOIN ticket t ON t.id = e.ticket_id JOIN ticket_assignment a ON a.ticket_id = t.id "
-                + "JOIN app_user u ON u.id = a.developer_id WHERE e.action = 'REOPEN' AND e.visibility = 'BOTH' AND e.created_at >= :from AND e.created_at < :to AND a.work_status = 'DONE' AND a.assigned_at < e.created_at AND "
+                + "JOIN app_user u ON u.id = a.developer_id WHERE e.action = 'REOPEN' AND e.visibility = 'BOTH' AND e.created_at >= :from AND e.created_at < :to AND a.work_status = 'DONE' AND a.assigned_at < e.created_at "
+                // Work that was over before is not to blame.
+                + "AND (a.ended_at IS NULL OR a.ended_at >= e.created_at) AND "
                 + scope.tickets() + " GROUP BY u.id, u.full_name", scope, names);
         return names.entrySet().stream().sorted(Map.Entry.comparingByValue()).map(one -> {
             Line line = solved.getOrDefault(one.getKey(), new Line(one.getValue(), 0, null));

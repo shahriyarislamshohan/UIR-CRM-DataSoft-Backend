@@ -96,6 +96,11 @@ class Dashboard {
         };
     }
 
+    /** Some groups tell what a view hides, for example a question inside the client's office. So a list opens only the groups of the own dashboard. */
+    static boolean offers(Role role, TicketGroup group) {
+        return cards(role).stream().anyMatch(card -> card.group() == group) || sections(role).stream().anyMatch(section -> section.group() == group);
+    }
+
     DashboardView of(CurrentUser me) {
         Reader reader = access.reader(me);
         List<Card> cards = cards(me.role());

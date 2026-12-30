@@ -146,6 +146,9 @@ class TicketReads {
 
     PageResponse<TicketRow> list(CurrentUser me, TicketFilter filter, TicketSort sort, boolean turned, PageQuery paging) {
         Reader reader = access.reader(me);
+        if (filter.group() != null && !Dashboard.offers(me.role(), filter.group())) {
+            throw new ApiException(ErrorCode.INVALID_INPUT, "This list is not for your role.");
+        }
         StringBuilder where = new StringBuilder(" WHERE " + TicketAccess.where(reader));
         Map<String, Object> values = new HashMap<>();
         if (filter.q() != null && !filter.q().isBlank()) {
@@ -177,15 +180,15 @@ class TicketReads {
             values.put("to", filter.to().plusDays(1).atStartOfDay(settings.zone()).toInstant());
         }
         if (filter.late() != null) {
-            where.append(filter.late() ? " AND " : " AND NOT ").append(TicketGroup.LATE.condition());
+            where.append(filter.late() ? " AND " : " AND NOT ").append(condition(TicketGroup.LATE, reader));
         }
         if (filter.general() != null) {
             where.append(filter.general() ? " AND t.route = 'DATASOFT_GENERAL'" : " AND t.route <> 'DATASOFT_GENERAL'");
         }
         if (filter.group() != null) {
-            where.append(" AND ").append(filter.group().condition());
+            where.append(" AND ").append(condition(filter.group(), reader));
         }
-        List<Ticket> page = tickets(reader, where + order(sort, turned), values, paging.page() * paging.size(), paging.size());
+        List<Ticket> page = tickets(reader, where + order(sort, turned, reader), values, paging.page() * paging.size(), paging.size());
         TypedQuery<Long> count = em.createQuery("SELECT COUNT(t) FROM Ticket t" + where, Long.class);
         fill(count, reader, values);
         return new PageResponse<>(rows(page, reader, clock.instant()), paging.page(), paging.size(), count.getSingleResult());
@@ -221,7 +224,7 @@ class TicketReads {
         if (groups.isEmpty()) {
             return found;
         }
-        String sums = groups.stream().map(group -> "SUM(CASE WHEN " + group.condition() + " THEN 1 ELSE 0 END)").collect(Collectors.joining(", "));
+        String sums = groups.stream().map(group -> "SUM(CASE WHEN " + condition(group, reader) + " THEN 1 ELSE 0 END)").collect(Collectors.joining(", "));
         TypedQuery<Object[]> query = em.createQuery("SELECT COUNT(t), " + sums + " FROM Ticket t WHERE " + TicketGroup.NOT_OVER + " AND " + TicketAccess.where(reader), Object[].class);
         fill(query, reader, Map.of());
         Object[] row = query.getSingleResult();
@@ -232,8 +235,8 @@ class TicketReads {
     }
 
     List<TicketRow> first(Reader reader, TicketGroup group, int most) {
-        String where = " WHERE " + TicketGroup.NOT_OVER + " AND " + TicketAccess.where(reader) + " AND " + group.condition();
-        return rows(tickets(reader, where + order(TicketSort.PRIORITY, false), Map.of(), 0, most), reader, clock.instant());
+        String where = " WHERE " + TicketGroup.NOT_OVER + " AND " + TicketAccess.where(reader) + " AND " + condition(group, reader);
+        return rows(tickets(reader, where + order(TicketSort.PRIORITY, false, reader), Map.of(), 0, most), reader, clock.instant());
     }
 
     /** Products and companies that this person really has tickets of. Nobody learns the names of others. */
@@ -249,8 +252,17 @@ class TicketReads {
                 clients.entrySet().stream().map(client -> new FilterClient(client.getKey(), client.getValue())).toList());
     }
 
+    /** The deadline of work inside the client's office is not for Datasoft (4.4), also when the ticket was there before. */
+    private static String condition(TicketGroup group, Reader reader) {
+        return group == TicketGroup.LATE && ofDatasoft(reader) ? "(t.route <> 'INTERNAL' AND " + group.condition() + ")" : group.condition();
+    }
+
+    private static boolean ofDatasoft(Reader reader) {
+        return !reader.ofClient() && !reader.isOverallAdmin();
+    }
+
     /** Only these texts ever get into the query. turned: the other way round. */
-    private static String order(TicketSort sort, boolean turned) {
+    private static String order(TicketSort sort, boolean turned, Reader reader) {
         String priority = "CASE COALESCE(t.priority, t.reportedUrgency) WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'NORMAL' THEN 2 ELSE 3 END";
         // What is done comes last, or old closed tickets would hide the new ones.
         String open = "CASE t.status WHEN 'CLOSED' THEN 2 WHEN 'SOLVED' THEN 1 ELSE 0 END, ";
@@ -260,7 +272,7 @@ class TicketReads {
             case OLDEST -> "t.id";
             case DEADLINE -> open + "CASE WHEN t.dueAt IS NULL THEN 1 ELSE 0 END, t.dueAt" + way + ", t.id";
             // Late tickets stay on top (UC20).
-            case PRIORITY -> open + (turned ? "" : "CASE WHEN " + TicketGroup.LATE.condition() + " THEN 0 ELSE 1 END, ") + priority + way + ", t.id";
+            case PRIORITY -> open + (turned ? "" : "CASE WHEN " + condition(TicketGroup.LATE, reader) + " THEN 0 ELSE 1 END, ") + priority + way + ", t.id";
             case UPDATED -> "t.updatedAt DESC, t.id DESC";
             case TITLE -> "t.title" + way + ", t.id";
             case CLIENT -> "t.client.name" + way + ", t.id";
@@ -280,9 +292,10 @@ class TicketReads {
         Set<Long> adminsDecide = new HashSet<>(em.createQuery("SELECT d.ticket.id FROM TicketDispute d WHERE d.stage = 'ADMIN_DECISION' AND d.ticket.id IN :ids", Long.class)
                 .setParameter("ids", ids).getResultList());
         return tickets.stream().map(ticket -> {
-            TicketDeadline deadline = active.get(ticket.getId());
+            boolean hidden = ofDatasoft(reader) && ticket.getRoute() == TicketRoute.INTERNAL;
+            TicketDeadline deadline = hidden ? null : active.get(ticket.getId());
             return new TicketRow(ticket.getTicketNo(), ticket.getTitle(), ticket.getClientProduct().getName(), ticket.getClient().getName(), ticket.getStatus(),
-                    ticket.getPriority() == null ? ticket.getReportedUrgency() : ticket.getPriority(), ticket.getPriority() != null, ticket.getDueAt(),
+                    ticket.getPriority() == null ? ticket.getReportedUrgency() : ticket.getPriority(), ticket.getPriority() != null, hidden ? null : ticket.getDueAt(),
                     deadline != null && deadline.getPausedAt() != null, deadline != null && DeadlineService.lateAt(deadline, now),
                     deadline != null && DeadlineService.nearAt(deadline, now), People.withNow(ticket, asked.contains(ticket.getId()), adminsDecide.contains(ticket.getId()), reader),
                     ticket.getSubmittedAt(), finishedAt(ticket), ticket.getUpdatedAt(), ticket.getVersion());
@@ -317,9 +330,8 @@ class TicketReads {
 
     /** Datasoft must not learn how far the client was before the ticket came (4.4). */
     private static TicketStatus from(TicketEvent event, Reader reader) {
-        boolean ofDatasoft = !reader.ofClient() && !reader.isOverallAdmin();
         boolean arrives = event.getAction() == TicketAction.SEND_TO_DATASOFT || event.getAction() == TicketAction.ADMIN_SET_STATUS;
-        return ofDatasoft && arrives ? null : event.getFromStatus();
+        return ofDatasoft(reader) && arrives ? null : event.getFromStatus();
     }
 
     TrackingView tracking(CurrentUser me, String ticketNo) {
@@ -338,7 +350,10 @@ class TicketReads {
         boolean sent = ticket.getSentToDatasoftAt() != null && (ticket.getRoute() != TicketRoute.INTERNAL || closed);
         // Datasoft does not see the work inside the office of the client (4.4).
         Instant insideSince = reader.ofClient() || reader.isOverallAdmin() ? ticket.getInternalStartedAt() : null;
-        boolean working = insideSince != null || status == TicketStatus.IN_PROGRESS || ticket.getSolvedAt() != null;
+        boolean paused = status == TicketStatus.ON_HOLD || status == TicketStatus.WAITING_FOR_CLIENT
+                && (ticket.getStatusBeforeWait() == TicketStatus.IN_PROGRESS || ticket.getStatusBeforeWait() == TicketStatus.ON_HOLD);
+        // A pause does not take the step back.
+        boolean working = insideSince != null || status == TicketStatus.IN_PROGRESS || paused && ticket.getRoute() != TicketRoute.INTERNAL || ticket.getSolvedAt() != null;
         boolean solved = ticket.getSolvedAt() != null && (closed || status == TicketStatus.SOLVED);
         record Step(String label, boolean done, Instant at) {
         }
