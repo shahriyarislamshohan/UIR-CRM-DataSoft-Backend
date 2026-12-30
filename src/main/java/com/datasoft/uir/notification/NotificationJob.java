@@ -3,6 +3,7 @@ package com.datasoft.uir.notification;
 import com.datasoft.uir.common.job.RowByRow;
 import com.datasoft.uir.common.settings.Setting;
 import com.datasoft.uir.common.settings.SettingsService;
+import com.datasoft.uir.live.Live;
 import com.datasoft.uir.ticket.access.TicketAccess;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketStatus;
@@ -24,16 +25,18 @@ public class NotificationJob {
     private final AppUserRepository users;
     private final TicketAccess access;
     private final SettingsService settings;
+    private final Live live;
     private final Clock clock;
 
     public NotificationJob(RowByRow rows, NotificationRepository notifications, Notifier notifier, AppUserRepository users, TicketAccess access,
-            SettingsService settings, Clock clock) {
+            SettingsService settings, Live live, Clock clock) {
         this.rows = rows;
         this.notifications = notifications;
         this.notifier = notifier;
         this.users = users;
         this.access = access;
         this.settings = settings;
+        this.live = live;
         this.clock = clock;
     }
 
@@ -62,6 +65,7 @@ public class NotificationJob {
             row.setUpdatedAt(now);
             row.setNextActionAt(now.plus(Duration.ofMinutes(settings.number(Setting.NOTIFY_BACKUP_MINUTES))));
             notifier.send(row);
+            live.notification(row.getUser().getId());
         } else {
             row.setEscalatedAt(now);
             row.setNextActionAt(null);

@@ -22,6 +22,9 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Long> {
     @Query("SELECT f FROM Attachment f WHERE f.id IN :ids AND f.uploadedBy.id = :userId AND f.ownerType IS NULL ORDER BY f.id")
     List<Attachment> lockWaiting(Collection<Long> ids, long userId);
 
+    @Query("SELECT f FROM Attachment f WHERE f.message.id IN :messageIds ORDER BY f.id")
+    List<Attachment> ofMessages(Collection<Long> messageIds);
+
     /** Not sent within the time, and not in a draft of the person. */
     @Query(nativeQuery = true, value = """
             SELECT a.id FROM attachment a

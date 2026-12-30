@@ -2,6 +2,7 @@ package com.datasoft.uir.ticket.action;
 
 import com.datasoft.uir.common.job.RowByRow;
 import com.datasoft.uir.deadline.DeadlineService;
+import com.datasoft.uir.live.Live;
 import com.datasoft.uir.notification.NotificationLevel;
 import com.datasoft.uir.notification.NotificationType;
 import com.datasoft.uir.notification.Notifier;
@@ -34,15 +35,17 @@ public class ClosingJob {
     private final TicketRepository tickets;
     private final DeadlineService deadlines;
     private final Notifier notifier;
+    private final Live live;
     private final JdbcClient jdbc;
     private final EntityManager em;
     private final Clock clock;
 
-    public ClosingJob(RowByRow rows, TicketRepository tickets, DeadlineService deadlines, Notifier notifier, JdbcClient jdbc, EntityManager em, Clock clock) {
+    public ClosingJob(RowByRow rows, TicketRepository tickets, DeadlineService deadlines, Notifier notifier, Live live, JdbcClient jdbc, EntityManager em, Clock clock) {
         this.rows = rows;
         this.tickets = tickets;
         this.deadlines = deadlines;
         this.notifier = notifier;
+        this.live = live;
         this.jdbc = jdbc;
         this.em = em;
         this.clock = clock;
@@ -80,6 +83,7 @@ public class ClosingJob {
             lines.add(new Line(ticket.getAnalyzer(), title, ticket.getTitle()));
         }
         notifier.tellAll(lines, NotificationType.STATUS_CHANGED, NotificationLevel.SMALL, ticket);
+        live.ticketChanged(ticket.getTicketNo());
     }
 
     /** Without a new version and without a new "updated at": a reminder is no change, and must not disturb someone who has the ticket open. */

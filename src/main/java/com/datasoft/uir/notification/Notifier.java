@@ -2,6 +2,7 @@ package com.datasoft.uir.notification;
 
 import com.datasoft.uir.common.settings.Setting;
 import com.datasoft.uir.common.settings.SettingsService;
+import com.datasoft.uir.live.Live;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.AppUserRepository;
@@ -31,16 +32,18 @@ public class Notifier {
     private final Preferences preferences;
     private final Outbox outbox;
     private final SettingsService settings;
+    private final Live live;
     private final Clock clock;
 
     public Notifier(NotificationRepository rows, AppUserRepository users, Backups backups, Preferences preferences, Outbox outbox,
-            SettingsService settings, Clock clock) {
+            SettingsService settings, Live live, Clock clock) {
         this.rows = rows;
         this.users = users;
         this.backups = backups;
         this.preferences = preferences;
         this.outbox = outbox;
         this.settings = settings;
+        this.live = live;
         this.clock = clock;
     }
 
@@ -92,6 +95,7 @@ public class Notifier {
             }
             rows.save(row);
             send(row);
+            live.notification(person.getId());
         }
     }
 
@@ -131,12 +135,23 @@ public class Notifier {
         row.setUpdatedAt(now);
         rows.save(row);
         send(row);
+        live.notification(backup.getId());
+    }
+
+    /** The person has this chat open. */
+    public void chatRead(long userId, long ticketId, String channel) {
+        rows.markGroupRead(userId, chatKey(ticketId, channel), clock.instant());
+    }
+
+    private static String chatKey(long ticketId, String channel) {
+        return "chat:" + ticketId + ":" + channel;
     }
 
     /** Messages of one chat that come close together are one line with a number (10.2). */
     public void tellChat(AppUser to, Ticket ticket, String channel) {
         if (to.getStatus() == UserStatus.ACTIVE && preferences.inApp(to.getId(), NotificationType.CHAT_MESSAGE, NotificationLevel.SMALL)) {
-            rows.addChatMessage(to.getId(), ticket.getId(), ticket.getTicketNo(), cut(ticket.getTitle(), BODY), "chat:" + ticket.getId() + ":" + channel, clock.instant());
+            rows.addChatMessage(to.getId(), ticket.getId(), ticket.getTicketNo(), cut(ticket.getTitle(), BODY), chatKey(ticket.getId(), channel), clock.instant());
+            live.notification(to.getId());
         }
     }
 

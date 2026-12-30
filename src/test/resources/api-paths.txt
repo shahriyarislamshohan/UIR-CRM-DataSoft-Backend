@@ -33,6 +33,7 @@ GET /ticket-form
 GET /tickets
 GET /tickets/similar
 GET /tickets/{ticketNo}
+GET /tickets/{ticketNo}/chats
 GET /tickets/{ticketNo}/chats/{channel}/messages
 GET /tickets/{ticketNo}/choices
 GET /tickets/{ticketNo}/datasoft-preview

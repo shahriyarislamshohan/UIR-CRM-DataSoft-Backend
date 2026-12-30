@@ -626,6 +626,9 @@
           "channel" : {
             "$ref" : "#/components/schemas/ChatChannel"
           },
+          "lastFromMe" : {
+            "type" : "boolean"
+          },
           "lastMessage" : {
             "type" : "string"
           },
@@ -645,9 +648,12 @@
           },
           "withName" : {
             "type" : "string"
+          },
+          "withRole" : {
+            "type" : "string"
           }
         },
-        "required" : [ "unread" ],
+        "required" : [ "channel", "lastFromMe", "ticketNo", "title", "unread", "withName" ],
         "type" : "object"
       },
       "ClientDispute" : {
@@ -2154,6 +2160,9 @@
           "canWrite" : {
             "type" : "boolean"
           },
+          "closed" : {
+            "type" : "boolean"
+          },
           "hasOlder" : {
             "type" : "boolean"
           },
@@ -2162,9 +2171,21 @@
               "$ref" : "#/components/schemas/MessageView"
             },
             "type" : "array"
+          },
+          "names" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "withName" : {
+            "type" : "string"
+          },
+          "withRole" : {
+            "type" : "string"
           }
         },
-        "required" : [ "canWrite", "hasOlder", "messages" ],
+        "required" : [ "canWrite", "closed", "hasOlder", "messages", "names", "withName" ],
         "type" : "object"
       },
       "MessageView" : {
@@ -2200,7 +2221,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "canEdit", "files", "fromMe", "id" ],
+        "required" : [ "canEdit", "createdAt", "files", "fromMe", "id", "senderName", "text" ],
         "type" : "object"
       },
       "MyWork" : {
@@ -3789,7 +3810,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "clientMessageId", "text" ],
+        "required" : [ "clientMessageId" ],
         "type" : "object"
       },
       "SendToDatasoftRequest" : {
@@ -9532,6 +9553,45 @@
           }
         },
         "tags" : [ "ticket-action-controller" ]
+      }
+    },
+    "/api/v1/tickets/{ticketNo}/chats" : {
+      "get" : {
+        "operationId" : "chatsOfTicket",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ticketNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ChatRow"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description" : "Error"
+          }
+        },
+        "tags" : [ "chat-controller" ]
       }
     },
     "/api/v1/tickets/{ticketNo}/chats/{channel}/messages" : {

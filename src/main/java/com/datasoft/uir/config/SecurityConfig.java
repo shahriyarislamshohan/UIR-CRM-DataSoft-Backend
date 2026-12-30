@@ -62,6 +62,10 @@ public class SecurityConfig {
                                 "/api/v1/tickets/{ticketNo}/dispute/recheck", "/api/v1/tickets/{ticketNo}/dispute/proposal",
                                 "/api/v1/tickets/{ticketNo}/dispute/proposal/confirm",
                                 "/api/v1/files").authenticated()
+                        // Who is in which chat is decided in ChatAccess. OnlyListening guards the live connection.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/chats", "/api/v1/tickets/{ticketNo}/chats", "/api/v1/tickets/{ticketNo}/chats/{channel}/messages", "/ws").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/tickets/{ticketNo}/chats/{channel}/messages", "/api/v1/tickets/{ticketNo}/chats/{channel}/read").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/chat-messages/{id}").authenticated()
                         // Everyone has only the own lines and choices.
                         .requestMatchers("/api/v1/notifications", "/api/v1/notifications/unread-count", "/api/v1/notifications/{id}/read",
                                 "/api/v1/notifications/read-all", "/api/v1/notification-preferences").authenticated()

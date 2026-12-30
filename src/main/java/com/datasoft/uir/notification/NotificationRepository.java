@@ -38,6 +38,10 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
             WHERE n.user.id = :userId AND n.readAt IS NULL AND n.type <> 'CHAT_MESSAGE' AND n.ticket.id IN (SELECT t.id FROM Ticket t WHERE t.ticketNo = :ticketNo)""")
     void markTicketRead(long userId, String ticketNo, Instant now);
 
+    @Modifying
+    @Query("UPDATE Notification n SET n.readAt = :now WHERE n.user.id = :userId AND n.readAt IS NULL AND n.groupKey = :groupKey")
+    void markGroupRead(long userId, String groupKey, Instant now);
+
     /** Messages of one chat become one unread line (10.2). MySQL sets the values from left to right, so the title comes first. */
     @Modifying
     @Query(nativeQuery = true, value = """

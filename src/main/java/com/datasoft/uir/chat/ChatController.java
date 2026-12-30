@@ -5,6 +5,8 @@ import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
 import com.datasoft.uir.common.paging.PageQuery;
 import com.datasoft.uir.common.paging.PageResponse;
 import com.datasoft.uir.file.FileView;
+import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.auth.Me;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -24,41 +26,55 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** UC21. Built in phase 10. */
+/** UC21. Reading a private chat as Overall Administrator (D8) is not built, because D8 is not confirmed. */
 @RestController
 @RequestMapping("/api/v1")
 public class ChatController {
 
+    private final ChatService service;
+
+    public ChatController(ChatService service) {
+        this.service = service;
+    }
+
     @GetMapping("/chats")
-    PageResponse<ChatRow> chats(@Valid @ParameterObject PageQuery paging) {
-        throw notBuiltYet();
+    PageResponse<ChatRow> chats(@Me CurrentUser me, @Valid @ParameterObject PageQuery paging) {
+        return service.chats(me, paging);
+    }
+
+    /** All chats of this ticket that the person is in, also without a message. */
+    @GetMapping("/tickets/{ticketNo}/chats")
+    List<ChatRow> chatsOfTicket(@Me CurrentUser me, @PathVariable String ticketNo) {
+        return service.ofTicket(me, ticketNo);
     }
 
     @GetMapping("/tickets/{ticketNo}/chats/{channel}/messages")
     MessagePage messages(
+            @Me CurrentUser me,
             @PathVariable String ticketNo,
             @PathVariable ChatChannel channel,
             @RequestParam(required = false) Long beforeId) {
-        throw notBuiltYet();
+        return service.page(me, ticketNo, channel, beforeId);
     }
 
     @PostMapping("/tickets/{ticketNo}/chats/{channel}/messages")
     MessageView sendMessage(
+            @Me CurrentUser me,
             @PathVariable String ticketNo,
             @PathVariable ChatChannel channel,
             @Valid @RequestBody SendMessageRequest request) {
-        throw notBuiltYet();
+        return service.send(me, ticketNo, channel, request.clientMessageId(), request.text(), request.fileIds());
     }
 
     @PutMapping("/chat-messages/{id}")
-    MessageView editMessage(@PathVariable long id, @Valid @RequestBody EditMessageRequest request) {
-        throw notBuiltYet();
+    MessageView editMessage(@Me CurrentUser me, @PathVariable long id, @Valid @RequestBody EditMessageRequest request) {
+        return service.edit(me, id, request.text());
     }
 
     @PostMapping("/tickets/{ticketNo}/chats/{channel}/read")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void markChatRead(@PathVariable String ticketNo, @PathVariable ChatChannel channel, @Valid @RequestBody ReadRequest request) {
-        throw notBuiltYet();
+    void markChatRead(@Me CurrentUser me, @PathVariable String ticketNo, @PathVariable ChatChannel channel, @Valid @RequestBody ReadRequest request) {
+        service.markRead(me, ticketNo, channel, request.lastReadMessageId());
     }
 
     @PostMapping("/admin/tickets/{ticketNo}/chats/{channel}/open")
@@ -69,18 +85,21 @@ public class ChatController {
         throw notBuiltYet();
     }
 
-    record ChatRow(String ticketNo, String title, ChatChannel channel, String withName, String lastMessage, Instant lastMessageAt, int unread) {
+    /** withName is already safe for the reader. withRole is null when nobody else is in the chat now. */
+    record ChatRow(@NotNull String ticketNo, @NotNull String title, @NotNull ChatChannel channel, @NotNull String withName, String withRole, String lastMessage,
+            boolean lastFromMe, Instant lastMessageAt, int unread) {
     }
 
-    record MessageView(long id, String senderName, boolean fromMe, String text, List<FileView> files, Instant createdAt, Instant editedAt,
+    record MessageView(long id, @NotNull String senderName, boolean fromMe, @NotNull String text, List<FileView> files, @NotNull Instant createdAt, Instant editedAt,
             boolean canEdit) {
     }
 
-    record MessagePage(List<MessageView> messages, boolean hasOlder, boolean canWrite) {
+    /** The oldest first. names: who can be mentioned with @. */
+    record MessagePage(List<MessageView> messages, boolean hasOlder, boolean canWrite, boolean closed, @NotNull String withName, String withRole, List<String> names) {
     }
 
     /** clientMessageId stops double messages: the same id always gives the first message. */
-    record SendMessageRequest(@NotNull UUID clientMessageId, @NotBlank @Size(max = 5000) String text,
+    record SendMessageRequest(@NotNull UUID clientMessageId, @Size(max = 5000) String text,
             @Size(max = 10) List<@NotNull Long> fileIds) {
     }
 

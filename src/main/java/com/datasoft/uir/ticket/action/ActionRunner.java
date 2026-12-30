@@ -3,6 +3,7 @@ package com.datasoft.uir.ticket.action;
 import com.datasoft.uir.auth.CurrentUser;
 import com.datasoft.uir.common.error.ApiException;
 import com.datasoft.uir.common.error.ErrorCode;
+import com.datasoft.uir.live.Live;
 import com.datasoft.uir.notification.Notifier;
 import com.datasoft.uir.ticket.access.Reader;
 import com.datasoft.uir.ticket.access.TicketAccess;
@@ -28,16 +29,18 @@ public class ActionRunner {
     private final ActionRules rules;
     private final AppUserRepository users;
     private final Notifier notifier;
+    private final Live live;
     private final EntityManager em;
     private final Clock clock;
 
     public ActionRunner(TicketRepository tickets, TicketAccess access, ActionRules rules, AppUserRepository users, Notifier notifier,
-            EntityManager em, Clock clock) {
+            Live live, EntityManager em, Clock clock) {
         this.tickets = tickets;
         this.access = access;
         this.rules = rules;
         this.users = users;
         this.notifier = notifier;
+        this.live = live;
         this.em = em;
         this.clock = clock;
     }
@@ -67,6 +70,7 @@ public class ActionRunner {
         em.flush();
         // Also when only other tables changed, for example a question. An old page must never win.
         em.lock(ticket, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+        live.ticketChanged(ticket.getTicketNo());
     }
 
     static ApiException broken(String detail) {

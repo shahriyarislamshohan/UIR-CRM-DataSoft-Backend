@@ -1,6 +1,8 @@
 package com.datasoft.uir.file;
 
 import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.chat.ChatAccess;
+import com.datasoft.uir.chat.ChatMessage;
 import com.datasoft.uir.common.Secrets;
 import com.datasoft.uir.common.error.ApiException;
 import com.datasoft.uir.common.error.ErrorCode;
@@ -38,16 +40,18 @@ public class FileService {
     private final FileStore store;
     private final FileScanner scanner;
     private final TicketAccess access;
+    private final ChatAccess chats;
     private final AppUserRepository users;
     private final SettingsService settings;
     private final Clock clock;
 
-    public FileService(AttachmentRepository rows, FileStore store, FileScanner scanner, TicketAccess access, AppUserRepository users,
+    public FileService(AttachmentRepository rows, FileStore store, FileScanner scanner, TicketAccess access, ChatAccess chats, AppUserRepository users,
             SettingsService settings, Clock clock) {
         this.rows = rows;
         this.store = store;
         this.scanner = scanner;
         this.access = access;
+        this.chats = chats;
         this.users = users;
         this.settings = settings;
         this.clock = clock;
@@ -119,6 +123,14 @@ public class FileService {
         });
     }
 
+    public void attachToMessage(List<Attachment> files, ChatMessage message) {
+        files.forEach(row -> {
+            row.setOwnerType(AttachmentOwner.CHAT);
+            row.setTicket(message.getTicket());
+            row.setMessage(message);
+        });
+    }
+
     public void attachToReturn(List<Attachment> files, TicketReturn returned) {
         files.forEach(row -> {
             row.setOwnerType(AttachmentOwner.RETURN);
@@ -171,7 +183,11 @@ public class FileService {
         if (!access.canSee(reader, file.getTicket())) {
             return false;
         }
-        return reader.isOverallAdmin() ? file.getOwnerType() != AttachmentOwner.CHAT : mayRead(reader.role(), reader.ofClient(), file);
+        if (file.getOwnerType() == AttachmentOwner.CHAT) {
+            // Only the people of the chat, also not the Overall Administrator (D8).
+            return chats.isIn(reader, file.getTicket(), file.getMessage().getChannel());
+        }
+        return reader.isOverallAdmin() || mayRead(reader.role(), reader.ofClient(), file);
     }
 
     private static boolean mayRead(Role role, boolean ofClient, Attachment file) {
@@ -180,7 +196,6 @@ public class FileService {
             case TICKET -> true;
             case RETURN, DISPUTE -> leadsClient || role == Role.ISSUE_ANALYZER || role == Role.DATASOFT_ADMIN || role == Role.PROJECT_MANAGER;
             case INFO -> file.getInfoRequest().getKind() == InfoRequestKind.REPORTER ? ofClient : leadsClient || !ofClient;
-            // Needs the people of the chat (phase 10).
             case CHAT -> false;
         };
     }
