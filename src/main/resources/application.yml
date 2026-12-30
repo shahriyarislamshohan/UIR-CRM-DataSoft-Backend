@@ -16,6 +16,8 @@ spring:
     hibernate.ddl-auto: validate
     properties:
       hibernate.jdbc.time_zone: UTC
+      # Without this, 09:00 in working_hours is read as another hour when the computer is not in UTC.
+      hibernate.type.java_time_use_direct_jdbc: true
   web.error:
     include-stacktrace: never
     include-message: never
@@ -52,3 +54,11 @@ management:
 uir:
   base-url: ${UIR_BASE_URL}
   storage-dir: ${UIR_STORAGE_DIR}
+# The API file is only for developers. The profiles dev and test turn it on.
+springdoc:
+  api-docs:
+    enabled: false
+    path: /api/openapi
+  swagger-ui.enabled: false
+  paths-to-match: /api/v1/**
+  default-produces-media-type: application/json

@@ -4,3 +4,5 @@ spring:
     url: jdbc:mysql://localhost:${DB_PORT}/${DB_TEST_NAME}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
   flyway:
     clean-disabled: false
+
+springdoc.api-docs.enabled: true

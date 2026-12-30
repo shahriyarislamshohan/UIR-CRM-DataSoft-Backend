@@ -4,4 +4,4 @@
 $port = [int](Read-UirSettings).BACKEND_PORT
 if (Test-UirPort $port) { throw "Port $port is already used. Nothing was started." }
 Push-Location "$Root\backend"
-try { & .\mvnw.cmd -q spring-boot:run } finally { Pop-Location }
+try { & .\mvnw.cmd -q spring-boot:run "-Dspring-boot.run.profiles=dev" } finally { Pop-Location }

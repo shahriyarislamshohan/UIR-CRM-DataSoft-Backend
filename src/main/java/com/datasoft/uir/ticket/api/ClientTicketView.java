@@ -1,0 +1,20 @@
+package com.datasoft.uir.ticket.api;
+
+import com.datasoft.uir.file.FileView;
+import com.datasoft.uir.ticket.domain.CloseReason;
+import com.datasoft.uir.ticket.domain.HoldReason;
+import com.datasoft.uir.ticket.domain.Priority;
+import com.datasoft.uir.ticket.domain.ReporterFeedback;
+import com.datasoft.uir.ticket.domain.TicketAction;
+import com.datasoft.uir.ticket.domain.TicketStatus;
+import java.time.Instant;
+import java.util.List;
+
+/** For everyone in the client company. Has no developer names. For a Root User, notes and holdReasonText stay empty. */
+public record ClientTicketView(String ticketNo, String title, String product, String clientName, TicketStatus status, Priority priority,
+        boolean priorityIsFinal, Instant dueAt, boolean clockStopped, boolean late, boolean nearDeadline, String withNow, Instant updatedAt,
+        long version, String description, Priority reportedUrgency, Instant issueStartedAt,
+        String reporterName, List<FileView> files, List<Question> questions, ReturnInfo returned, DisputeInfo dispute, HoldReason holdReason,
+        String solutionNote, CloseReason closeReason, String linkedTicketNo, Rating rating, List<Note> notes,
+        String supervisorName, String internalSolverName, String holdReasonText, ReporterFeedback reporterFeedback, Instant autoCloseAt, List<TicketAction> availableActions) implements TicketView {
+}
