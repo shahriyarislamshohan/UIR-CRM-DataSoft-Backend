@@ -2,20 +2,13 @@ package com.datasoft.uir.ticket.action;
 
 import static com.datasoft.uir.ticket.action.ActionRunner.broken;
 
-import com.datasoft.uir.client.Coverage;
-import com.datasoft.uir.client.Coverage.TeamOfClient;
-import com.datasoft.uir.deadline.DeadlineService;
 import com.datasoft.uir.dispute.DisputeStage;
 import com.datasoft.uir.dispute.ProblemOwner;
 import com.datasoft.uir.dispute.TicketDispute;
 import com.datasoft.uir.dispute.TicketDisputeRepository;
-import com.datasoft.uir.team.ProjectTeam;
 import com.datasoft.uir.ticket.action.ActionRunner.Ask;
-import com.datasoft.uir.ticket.domain.InfoRequestKind;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketAction;
-import com.datasoft.uir.ticket.domain.TicketAssignmentRepository;
-import com.datasoft.uir.ticket.domain.TicketInfoRequestRepository;
 import com.datasoft.uir.ticket.domain.TicketRoute;
 import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.ticket.domain.Visibility;
@@ -23,7 +16,6 @@ import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.AppUserRepository;
 import com.datasoft.uir.user.Role;
 import com.datasoft.uir.user.UserStatus;
-import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,24 +28,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class DisputeService {
 
     private final ActionRunner runner;
+    private final Handing handing;
     private final TicketDisputeRepository disputes;
-    private final TicketAssignmentRepository assignments;
-    private final TicketInfoRequestRepository questions;
-    private final Coverage coverage;
     private final AppUserRepository users;
-    private final DeadlineService deadlines;
-    private final EntityManager em;
 
-    public DisputeService(ActionRunner runner, TicketDisputeRepository disputes, TicketAssignmentRepository assignments,
-            TicketInfoRequestRepository questions, Coverage coverage, AppUserRepository users, DeadlineService deadlines, EntityManager em) {
+    public DisputeService(ActionRunner runner, Handing handing, TicketDisputeRepository disputes, AppUserRepository users) {
         this.runner = runner;
+        this.handing = handing;
         this.disputes = disputes;
-        this.assignments = assignments;
-        this.questions = questions;
-        this.coverage = coverage;
         this.users = users;
-        this.deadlines = deadlines;
-        this.em = em;
     }
 
     private TicketDispute dispute(Step step) {
@@ -92,12 +75,13 @@ public class DisputeService {
             dispute.setRecheckedAt(step.now);
             if (owner == ProblemOwner.DATASOFT) {
                 resolve(dispute, ProblemOwner.DATASOFT, note.strip(), step.actor, step.now);
-                if (!dispute.isContinueWork() || ticket.getPm() == null) {
-                    giveTo(dispute.getRecheckPm(), ticket);
-                    step.waitsAgain();
-                }
                 step.history(Visibility.BOTH, new Texts("Checked again. It is from the side of Datasoft", null, "Checked again. It is from our side: " + note.strip(), null));
-                step.needs(ticket.getPm(), "It is ours: " + ticket.getTicketNo());
+                if (!dispute.isContinueWork() || ticket.getPm() == null) {
+                    handing.giveToPm(step, dispute.getRecheckPm(), "It is ours: " + ticket.getTicketNo(), false);
+                    step.waitsAgain();
+                } else {
+                    step.inform(ticket.getPm(), "It is ours: " + ticket.getTicketNo());
+                }
                 step.inform(ticket.getSupervisor(), "Datasoft accepted " + ticket.getTicketNo());
                 return;
             }
@@ -105,7 +89,7 @@ public class DisputeService {
             if (!dispute.isContinueWork()) {
                 step.moveTo(TicketStatus.RETURNED);
                 ticket.setRoute(TicketRoute.INTERNAL);
-                IntakeService.clearDatasoftPeople(ticket);
+                Handing.clearDatasoftPeople(ticket);
             }
             String text = "Checked again with the PM. Both sides still do not agree";
             step.history(Visibility.BOTH, new Texts(text, null, text + ": " + note.strip(), null));
@@ -129,15 +113,6 @@ public class DisputeService {
         dispute.setFinalNote(note);
         dispute.setResolvedBy(by);
         dispute.setResolvedAt(now);
-    }
-
-    /** With the team that this PM leads for the client, or else the team of the product. */
-    private void giveTo(AppUser pm, Ticket ticket) {
-        List<TeamOfClient> teams = coverage.teams(ticket.getClient().getId(), ticket.getClientProduct().getId());
-        TeamOfClient team = teams.stream().filter(row -> row.pmId() == pm.getId()).findFirst()
-                .or(() -> teams.stream().filter(TeamOfClient::coversProduct).findFirst()).orElse(null);
-        ticket.setPm(pm);
-        ticket.setTeam(team == null ? null : em.getReference(ProjectTeam.class, team.teamId()));
     }
 
     public void propose(Ask ask, ProblemOwner owner, String note) {
@@ -169,38 +144,30 @@ public class DisputeService {
             TicketDispute dispute = dispute(step);
             ProblemOwner owner = dispute.getProposedOwner();
             resolve(dispute, owner, dispute.getProposedNote(), step.actor, step.now);
-            AppUser analyzer = ticket.getAnalyzer();
-            if (owner == ProblemOwner.DATASOFT) {
-                if (ticket.getStatus() == TicketStatus.RETURNED) {
+            boolean open = ticket.getStatus() != TicketStatus.SOLVED && ticket.getStatus() != TicketStatus.CLOSED;
+            String title = "Final decision: " + ticket.getTicketNo();
+            step.inform(ticket.getAnalyzer(), title);
+            if (owner == ProblemOwner.CLIENT) {
+                if (open) {
+                    handing.backToTheClient(step);
+                }
+                step.needs(ticket.getSupervisor(), title);
+            } else {
+                boolean returned = ticket.getStatus() == TicketStatus.RETURNED;
+                if (returned) {
                     step.moveTo(TicketStatus.WITH_DATASOFT);
                     ticket.setRoute(TicketRoute.DATASOFT_DEV);
-                    giveTo(dispute.getRecheckPm(), ticket);
                 }
-            } else if (ticket.getStatus() != TicketStatus.SOLVED && ticket.getStatus() != TicketStatus.CLOSED) {
-                backToTheClient(step);
+                if (returned || (open && ticket.getPm() == null)) {
+                    handing.giveToPm(step, dispute.getRecheckPm(), title, false);
+                } else {
+                    step.inform(ticket.getPm(), title);
+                }
+                step.inform(ticket.getSupervisor(), title);
             }
             step.history(Visibility.BOTH, new Texts("Both administrators decided: " + solves(owner, ticket),
                     "Final decision of both administrators: " + solves(owner, ticket) + ". " + dispute.getFinalNote(),
                     "Final decision of both administrators: " + solves(owner, ticket) + ". " + dispute.getFinalNote(), null));
-            step.needs(owner == ProblemOwner.DATASOFT ? ticket.getPm() : ticket.getSupervisor(), "Final decision: " + ticket.getTicketNo());
-            step.inform(owner == ProblemOwner.DATASOFT ? ticket.getSupervisor() : analyzer, "Final decision: " + ticket.getTicketNo());
         });
-    }
-
-    /** The work at Datasoft stops, wherever it is. */
-    private void backToTheClient(Step step) {
-        Ticket ticket = step.ticket;
-        step.inform(ticket.getPm(), "The client solves it: " + ticket.getTicketNo());
-        assignments.active(ticket.getId()).forEach(work -> {
-            work.setEndedAt(step.now);
-            step.inform(work.getDeveloper(), "You do not have to work on this any more: " + ticket.getTicketNo());
-        });
-        questions.open(ticket.getId(), InfoRequestKind.CLIENT).ifPresent(row -> row.setAnsweredAt(step.now));
-        deadlines.cancel(ticket, step.now);
-        IntakeService.clearDatasoftPeople(ticket);
-        ticket.setStatusBeforeWait(null);
-        ticket.setHoldReasonCode(null);
-        ticket.setRoute(TicketRoute.INTERNAL);
-        step.moveTo(TicketStatus.IN_REVIEW);
     }
 }

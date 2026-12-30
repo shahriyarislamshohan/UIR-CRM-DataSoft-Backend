@@ -15,7 +15,6 @@ import com.datasoft.uir.dispute.TicketDispute;
 import com.datasoft.uir.dispute.TicketDisputeRepository;
 import com.datasoft.uir.file.Attachment;
 import com.datasoft.uir.file.FileService;
-import com.datasoft.uir.team.ProjectTeam;
 import com.datasoft.uir.ticket.action.ActionRunner.Ask;
 import com.datasoft.uir.ticket.domain.InfoRequestKind;
 import com.datasoft.uir.ticket.domain.Priority;
@@ -44,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class IntakeService {
 
     private final ActionRunner runner;
+    private final Handing handing;
     private final Coverage coverage;
     private final ClientProductRepository products;
     private final TicketInfoRequestRepository questions;
@@ -55,9 +55,10 @@ public class IntakeService {
     private final FileService files;
     private final EntityManager em;
 
-    public IntakeService(ActionRunner runner, Coverage coverage, ClientProductRepository products, TicketInfoRequestRepository questions,
+    public IntakeService(ActionRunner runner, Handing handing, Coverage coverage, ClientProductRepository products, TicketInfoRequestRepository questions,
             TicketDisputeRepository disputes, TicketReturnRepository returns, AppUserRepository users, Backups backups, DeadlineService deadlines, FileService files, EntityManager em) {
         this.runner = runner;
+        this.handing = handing;
         this.coverage = coverage;
         this.products = products;
         this.questions = questions;
@@ -100,7 +101,8 @@ public class IntakeService {
                 throw problem;
             }
             AppUser main = coverage.mainAnalyzer(ticket.getClient().getId()).orElseThrow();
-            AppUser analyzer = users.backupOnLeave(main.getId(), backups.today()).orElse(main);
+            long analyzerId = users.backupOnLeave(main.getId(), backups.today()).orElse(main).getId();
+            AppUser analyzer = users.hold(analyzerId).orElseThrow(() -> broken("The Analyzer was turned off a moment ago. Please try again."));
             questions.open(ticket.getId(), InfoRequestKind.REPORTER).ifPresent(row -> row.setAnsweredAt(step.now));
             ticket.setClientProduct(products.findById(clientProductId).orElseThrow());
             ticket.setRoute(TicketRoute.DATASOFT_DEV);
@@ -108,18 +110,14 @@ public class IntakeService {
             ticket.setSentToDatasoftAt(step.now);
             ticket.setAnalyzer(analyzer);
             ticket.setDatasoftSummary(summary == null || summary.isBlank() ? null : summary.strip());
-            clearDatasoftPeople(ticket);
+            Handing.clearDatasoftPeople(ticket);
+            // Work from inside the office is private, also when the ticket comes to Datasoft later (4.4).
+            deadlines.cancel(ticket, step.now);
+            ticket.setSolutionNote(null);
             step.history(Visibility.BOTH, Texts.all("Sent it to Datasoft"));
             step.needs(analyzer, "New ticket from " + ticket.getClient().getName() + ": " + ticket.getTicketNo(), ticket.getReportedUrgency() == Priority.CRITICAL);
             step.inform(ticket.getReporter(), "With Datasoft: " + ticket.getTicketNo());
         });
-    }
-
-    static void clearDatasoftPeople(Ticket ticket) {
-        ticket.setTeam(null);
-        ticket.setPm(null);
-        ticket.setGeneralAdmin(null);
-        ticket.setPmCheckPending(false);
     }
 
     // ---- route (UC12)
@@ -130,7 +128,7 @@ public class IntakeService {
             TeamOfClient team = coverage.teams(ticket.getClient().getId(), ticket.getClientProduct().getId()).stream()
                     .filter(row -> row.teamId() == teamId && row.pmId() == pmId).findFirst()
                     .orElseThrow(() -> broken("The PM must lead an active team of this client."));
-            AppUser pm = giveToPm(step, team);
+            AppUser pm = handing.giveTo(team, ticket).orElseThrow(() -> broken("This PM is turned off. Please choose someone else."));
             ticket.setRoute(TicketRoute.DATASOFT_DEV);
             step.waitsAgain();
             step.note(Visibility.DATASOFT, note);
@@ -138,13 +136,6 @@ public class IntakeService {
             step.needs(pm, "New ticket for " + team.teamName() + ": " + ticket.getTicketNo(), ticket.getReportedUrgency() == Priority.CRITICAL);
             step.inform(ticket.getSupervisor(), "Datasoft accepted " + ticket.getTicketNo());
         });
-    }
-
-    private AppUser giveToPm(Step step, TeamOfClient team) {
-        AppUser pm = users.hold(team.pmId()).orElseThrow(() -> broken("This PM is turned off. Please choose someone else."));
-        step.ticket.setPm(pm);
-        step.ticket.setTeam(em.getReference(ProjectTeam.class, team.teamId()));
-        return pm;
     }
 
     public void routeToGeneral(Ask ask, long datasoftAdminId, String note) {
@@ -221,7 +212,7 @@ public class IntakeService {
             files.attachToReturn(proof, row);
             step.moveTo(TicketStatus.RETURNED);
             ticket.setRoute(TicketRoute.INTERNAL);
-            clearDatasoftPeople(ticket);
+            Handing.clearDatasoftPeople(ticket);
             step.history(Visibility.BOTH, Texts.all("Returned it with a reason and proof"));
             step.needs(ticket.getSupervisor(), "Datasoft returned " + ticket.getTicketNo());
         });
@@ -246,7 +237,7 @@ public class IntakeService {
                 dispute.setResolvedBy(same ? null : step.actor);
                 dispute.setResolvedAt(step.now);
             });
-            step.moveTo(TicketStatus.IN_REVIEW);
+            handing.backToTheClient(step);
             step.history(Visibility.BOTH, Texts.all("Accepted the answer. We solve it inside"));
             step.inform(ticket.getAnalyzer(), ticket.getClient().getName() + " accepted: " + ticket.getTicketNo());
         });
@@ -269,12 +260,12 @@ public class IntakeService {
             files.attachToDispute(proof, dispute);
             step.moveTo(TicketStatus.WITH_DATASOFT);
             ticket.setRoute(TicketRoute.DATASOFT_DEV);
+            deadlines.cancel(ticket, step.now);
             step.history(Visibility.BOTH, Texts.all("Disagreed and added proof" + (goesOn ? ". The problem is stopping the business, so the work goes on" : "")));
             step.needs(ticket.getAnalyzer(), ticket.getClient().getName() + " disagrees: " + ticket.getTicketNo());
             if (goesOn) {
                 // Finding out whose fault it is can wait (UC13).
-                coverage.suggested(ticket.getClient().getId(), ticket.getClientProduct().getId()).ifPresent(team ->
-                        step.needs(giveToPm(step, team), "Start now, the business of the client is stopped: " + ticket.getTicketNo(), true));
+                handing.giveToPm(step, null, "Start now, the business of the client is stopped: " + ticket.getTicketNo(), true);
             }
         });
     }

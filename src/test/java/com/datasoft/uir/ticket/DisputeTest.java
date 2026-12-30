@@ -14,7 +14,9 @@ import com.datasoft.uir.client.ClientProduct;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.Role;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.ResultActions;
@@ -170,6 +172,8 @@ class DisputeTest extends TicketFlow {
             for (String path : List.of("", "/tracking", "/choices")) {
                 reader.get("/tickets/" + ticketNo + path).andExpect(status().isOk()).andExpect(content().string(not(containsString("idden"))));
             }
+            reader.get("/tickets/" + ticketNo + "/route-suggestion").andExpect(status().isConflict()).andExpect(content().string(not(containsString("idden"))));
+            reader.get("/tickets/" + ticketNo + "/history").andExpect(content().string(not(containsString("idden"))));
         }
         // The Analyzer and the Datasoft Administrator see the PM, but not the developer.
         for (Browser reader : List.of(sadia, datasoftBoss)) {
@@ -259,7 +263,9 @@ class DisputeTest extends TicketFlow {
     @Test
     void thePmOpensTheTicketOnlyAfterTheQuestion() throws Exception {
         String ticketNo = disagreed(false);
+        // He leads another team of this client.
         AppUser shihab = person(Role.PROJECT_MANAGER, null);
+        jdbc.sql("INSERT INTO project_team (client_id, name, pm_id) VALUES (?, 'Second team', ?)").params(client.getId(), shihab.getId()).update();
         Browser asked = logIn(shihab);
         arif.get("/tickets/" + ticketNo).andExpect(status().isNotFound());
         asked.get("/tickets/" + ticketNo).andExpect(status().isNotFound());
@@ -307,7 +313,7 @@ class DisputeTest extends TicketFlow {
         logIn(developer).get("/tickets/" + ticketNo).andExpect(status().isNotFound());
         assertThat(jdbc.sql("SELECT d.state FROM ticket_deadline d JOIN ticket t ON t.id = d.ticket_id WHERE t.ticket_no = ?").param(ticketNo).query(String.class).single()).isEqualTo("CANCELLED");
         // It must not go around in circles.
-        act(boss, ticketNo, "send-to-datasoft", "\"productId\":" + product.getId()).andExpect(status().isConflict());
+        send(ticketNo).andExpect(status().is(422)).andExpect(jsonPath("$.code").value("DISPUTE_DECIDED"));
         boss.get("/tickets/" + ticketNo).andExpect(jsonPath("$.availableActions").value(not(hasItem("SEND_TO_DATASOFT"))));
     }
 
@@ -318,6 +324,16 @@ class DisputeTest extends TicketFlow {
         dispute(clientBoss, ticketNo, "proposal/confirm", "").andExpect(status().isConflict());
         dispute(datasoftBoss, ticketNo, "proposal", "\"owner\":\"DATASOFT\",\"note\":\"Our service sent it twice\"").andExpect(status().isOk());
 
+        // The Overall Administrator counts as Datasoft: nothing is decided without the client.
+        Browser overall = logIn(person(Role.OVERALL_ADMIN, null));
+        dispute(overall, ticketNo, "proposal/confirm", "\"adminReason\":\"x\"").andExpect(status().isForbidden());
+        // A supervisor is a party in the dispute, also with the right in the Roles page.
+        jdbc.sql("INSERT INTO role_permission (role, permission_code) VALUES ('CLIENT_SUPERVISOR', 'DISPUTE_DECIDE')").update();
+        try {
+            dispute(boss, ticketNo, "proposal/confirm", "").andExpect(status().isForbidden());
+        } finally {
+            jdbc.sql("DELETE FROM role_permission WHERE role = 'CLIENT_SUPERVISOR' AND permission_code = 'DISPUTE_DECIDE'").update();
+        }
         // Neither the same person nor a colleague of the same side.
         dispute(datasoftBoss, ticketNo, "proposal/confirm", "").andExpect(status().isForbidden());
         dispute(logIn(person(Role.DATASOFT_ADMIN, null)), ticketNo, "proposal/confirm", "").andExpect(status().isForbidden());
@@ -338,6 +354,101 @@ class DisputeTest extends TicketFlow {
         act(boss, ticketNo, "accept-return", "").andExpect(jsonPath("$.status").value("IN_REVIEW")).andExpect(jsonPath("$.dispute.stage").value("RESOLVED"))
                 .andExpect(jsonPath("$.dispute.finalOwner").value("CLIENT"));
         dispute(datasoftBoss, ticketNo, "proposal", "\"owner\":\"DATASOFT\",\"note\":\"x\"").andExpect(status().isConflict());
-        act(boss, ticketNo, "send-to-datasoft", "\"productId\":" + product.getId()).andExpect(status().isConflict());
+        send(ticketNo).andExpect(status().is(422)).andExpect(jsonPath("$.code").value("DISPUTE_DECIDED"));
+    }
+
+    /** 5.5, step 5: at any time before the decision. */
+    @Test
+    void theClientCanAcceptWhileDatasoftChecksAgain() throws Exception {
+        String ticketNo = disagreed(true);
+        act(arif, ticketNo, "plan", "\"priority\":\"HIGH\",\"developerIds\":[" + developer.getId() + "]").andExpect(status().isOk());
+        act(sadia, ticketNo, "ask-client", "\"question\":\"Which operator?\"").andExpect(status().isOk());
+        act(boss, ticketNo, "accept-return", "").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("IN_REVIEW")).andExpect(jsonPath("$.dueAt").isEmpty())
+                .andExpect(jsonPath("$.dispute.finalOwner").value("CLIENT"));
+        assertThat(column(ticketNo, "CONCAT(route, COALESCE(pm_id, ''), COALESCE(status_before_wait, ''))")).isEqualTo("INTERNAL");
+        logIn(developer).get("/tickets/" + ticketNo).andExpect(status().isNotFound());
+    }
+
+    /** A critical ticket goes on without the button. When there is no PM, the Analyzer is told and can choose one. */
+    @Test
+    void someoneAlwaysWorksOnACriticalTicket() throws Exception {
+        String ticketNo = root.read(root.post("/tickets", newTicketBody("Payments stopped", "").replace("HIGH", "CRITICAL"))).path("ticketNo").asString();
+        act(boss, ticketNo, "start-review", "");
+        send(ticketNo).andExpect(status().isOk());
+        act(sadia, ticketNo, "return", "\"reason\":\"No\",\"fileIds\":[" + upload(sadia, "a.txt") + "]").andExpect(status().isOk());
+        jdbc.sql("UPDATE project_team SET pm_id = NULL WHERE id = ?").param(team).update();
+        act(boss, ticketNo, "disagree", "\"reason\":\"Yes\",\"stopsOurBusiness\":false,\"fileIds\":[" + upload(boss, "b.txt") + "]").andExpect(status().isOk())
+                .andExpect(jsonPath("$.dispute.continueWork").value(true));
+        assertThat(jdbc.sql("SELECT title FROM notification WHERE user_id = ? AND level = 'CRITICAL'").param(analyzer.getId()).query(String.class).list())
+                .contains("Please choose a PM: " + ticketNo);
+        jdbc.sql("UPDATE project_team SET pm_id = ? WHERE id = ?").params(pm.getId(), team).update();
+        act(sadia, ticketNo, "route-to-pm", "\"teamId\":%d,\"pmId\":%d".formatted(team, pm.getId())).andExpect(status().isOk()).andExpect(jsonPath("$.dispute.stage").value("RECHECK"));
+    }
+
+    /** The PM who gave the opinion was turned off, or leads no team of this client. */
+    @Test
+    void afterTheDisputeSomeoneWhoCanWorkGetsIt() throws Exception {
+        AppUser shihab = person(Role.PROJECT_MANAGER, null);
+        String ticketNo = disagreed(false);
+        dispute(sadia, ticketNo, "ask-pm", "\"pmId\":" + shihab.getId()).andExpect(status().isOk());
+        dispute(logIn(shihab), ticketNo, "pm-opinion", "\"owner\":\"DATASOFT\",\"text\":\"Ours\"").andExpect(status().isOk());
+        jdbc.sql("UPDATE app_user SET status = 'DEACTIVATED' WHERE id = ?").param(shihab.getId()).update();
+        dispute(sadia, ticketNo, "recheck", "\"owner\":\"DATASOFT\",\"note\":\"Ours\"").andExpect(status().isOk()).andExpect(jsonPath("$.pmName").value(pm.getFullName()));
+        act(arif, ticketNo, "plan", "\"priority\":\"HIGH\",\"developerIds\":[" + developer.getId() + "]").andExpect(status().isOk());
+    }
+
+    /** The decision comes when the work is somewhere else already. */
+    @Test
+    void aDecisionForTheClientInEveryStatus() throws Exception {
+        for (String status : List.of("WAITING_FOR_CLIENT", "IN_PROGRESS", "SOLVED", "CLOSED")) {
+            String ticketNo = undecided(true);
+            jdbc.sql("UPDATE ticket SET status = ?, status_before_wait = 'PLANNED', solved_at = submitted_at, closed_at = submitted_at, close_reason = 'CONFIRMED' WHERE ticket_no = ?")
+                    .params(status, ticketNo).update();
+            dispute(clientBoss, ticketNo, "proposal", "\"owner\":\"CLIENT\",\"note\":\"Ours\"").andExpect(status().isOk());
+            dispute(datasoftBoss, ticketNo, "proposal/confirm", "").andExpect(status().isOk());
+            boolean finished = status.equals("SOLVED") || status.equals("CLOSED");
+            assertThat(column(ticketNo, "CONCAT(status, ' ', route)")).isEqualTo(finished ? status + " DATASOFT_DEV" : "IN_REVIEW INTERNAL");
+        }
+    }
+
+    /** The table of 5.5: who has which button in which status. Three tickets: before the opinion, after it, and with a proposal of Datasoft. */
+    @Test
+    void theButtonsOfADisputeInEveryStatus() throws Exception {
+        String asked = disagreed(true);
+        dispute(sadia, asked, "ask-pm", "\"pmId\":" + pm.getId());
+        String answered = disagreed(true);
+        dispute(sadia, answered, "ask-pm", "\"pmId\":" + pm.getId());
+        dispute(arif, answered, "pm-opinion", "\"owner\":\"CLIENT\",\"text\":\"No\"");
+        String proposed = undecided(true);
+        dispute(datasoftBoss, proposed, "proposal", "\"owner\":\"DATASOFT\",\"note\":\"Ours\"");
+        for (String status : List.of("WITH_DATASOFT", "PLANNED", "IN_PROGRESS", "ON_HOLD", "WAITING_FOR_CLIENT", "SOLVED", "CLOSED")) {
+            jdbc.sql("UPDATE ticket SET status = ?, solved_at = submitted_at, closed_at = submitted_at, close_reason = 'CONFIRMED' WHERE ticket_no IN (?, ?, ?)")
+                    .params(status, asked, answered, proposed).update();
+            boolean open = !status.equals("CLOSED");
+            assertThat(disputeButtons(sadia, asked)).as(status).isEqualTo(open ? "DISPUTE_ASK_PM" : "");
+            assertThat(disputeButtons(arif, asked)).as(status).isEqualTo(open ? "DISPUTE_PM_OPINION" : "");
+            assertThat(disputeButtons(sadia, answered)).as(status).isEqualTo(open && !status.equals("WAITING_FOR_CLIENT") ? "DISPUTE_RECHECK" : "");
+            assertThat(disputeButtons(arif, answered)).as(status).isEmpty();
+            assertThat(disputeButtons(datasoftBoss, proposed)).as(status).isEqualTo("DISPUTE_PROPOSE");
+            assertThat(disputeButtons(clientBoss, proposed)).as(status).isEqualTo("DISPUTE_PROPOSE,DISPUTE_CONFIRM");
+            for (Browser other : List.of(root, boss)) {
+                assertThat(disputeButtons(other, asked) + disputeButtons(other, answered) + disputeButtons(other, proposed)).as(status).isEmpty();
+            }
+        }
+    }
+
+    private String disputeButtons(Browser browser, String ticketNo) throws Exception {
+        List<String> found = new ArrayList<>();
+        ticket(browser, ticketNo).path("availableActions").forEach(action -> found.add(action.asString()));
+        return found.stream().filter(action -> action.startsWith("DISPUTE_")).collect(Collectors.joining(","));
+    }
+
+    @Test
+    void aLinkedTicketThatWasNeverSentIsNotShownToDatasoft() throws Exception {
+        String old = submit(root, "Old one");
+        String ticketNo = root.read(root.post("/tickets", newTicketBody("New one", ",\"linkedTicketNo\":\"" + old + "\""))).path("ticketNo").asString();
+        act(boss, ticketNo, "start-review", "");
+        send(ticketNo).andExpect(jsonPath("$.linkedTicketNo").value(old));
+        sadia.get("/tickets/" + ticketNo).andExpect(status().isOk()).andExpect(content().string(not(containsString(old))));
     }
 }

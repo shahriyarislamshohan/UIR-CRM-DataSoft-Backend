@@ -65,11 +65,12 @@ import java.util.stream.Collectors;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Everything that only reads tickets. */
+/** Everything that only reads tickets. One page is made of many queries. They must all see the same moment, or a change in between would mix old and new. */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 class TicketReads {
 
     private static final int SHOWN_UPDATES = 50;
@@ -331,16 +332,23 @@ class TicketReads {
         }
         long chosen = productId == null ? ticket.getClientProduct().getId() : productId;
         ApiException problem = intake.whyNot(ticket, chosen);
-        String product = products(ticket.getClient().getId()).stream().filter(row -> row.id() == chosen).map(ProductChoice::name).findFirst()
-                .orElseThrow(() -> new ApiException(ErrorCode.RULE_BROKEN, "Please choose a product from the list."));
+        // A product that is turned off is a problem too, but the window must open, so another one can be chosen.
+        String product = products.findById(chosen).filter(row -> row.getClient().getId().equals(ticket.getClient().getId()))
+                .orElse(ticket.getClientProduct()).getName();
         return new DatasoftPreview(ticket.getTicketNo(), ticket.getTitle(), ticket.getDescription(), product, ticket.getClient().getName(),
                 ticket.getReporter().getFullName(), ticket.getReportedUrgency(), ticket.getIssueStartedAt(),
-                files.ofTicket(ticket.getId(), List.of(AttachmentOwner.TICKET)).stream().map(FileService::view).toList(), problem == null,
+                TicketViewMapper.linkedForDatasoft(ticket), files.ofTicket(ticket.getId(), List.of(AttachmentOwner.TICKET)).stream().map(FileService::view).toList(), problem == null,
                 problem == null ? null : problem.code(), problem == null ? List.of() : List.of(problem.getMessage()));
     }
 
     RouteSuggestion routeSuggestion(CurrentUser me, String ticketNo) {
-        Ticket ticket = access.find(access.reader(me), ticketNo);
+        Reader reader = access.reader(me);
+        Ticket ticket = access.find(reader, ticketNo);
+        // Only for the person who chooses a PM. The client never sees this name (4.4).
+        List<TicketAction> actions = rules.available(reader, ticket);
+        if (!actions.contains(TicketAction.ROUTE_TO_PM) && !actions.contains(TicketAction.DISPUTE_ASK_PM)) {
+            throw new ApiException(ErrorCode.ACTION_NOT_ALLOWED, "This ticket does not need a PM now.");
+        }
         return coverage.suggested(ticket.getClient().getId(), ticket.getClientProduct().getId())
                 .map(team -> new RouteSuggestion(team.teamId(), team.teamName(), team.pmId(), team.pmName())).orElse(new RouteSuggestion(null, null, null, null));
     }

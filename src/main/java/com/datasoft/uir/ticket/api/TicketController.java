@@ -268,7 +268,7 @@ public class TicketController {
 
     /** Exactly what Datasoft gets. problem and problems say why it cannot be sent. */
     record DatasoftPreview(@NotNull String ticketNo, @NotNull String title, @NotNull String description, @NotNull String product,
-            @NotNull String clientName, @NotNull String reporterName, @NotNull Priority urgency, Instant issueStartedAt, List<FileView> files,
+            @NotNull String clientName, @NotNull String reporterName, @NotNull Priority urgency, Instant issueStartedAt, String linkedTicketNo, List<FileView> files,
             boolean canSend, ErrorCode problem, List<String> problems) {
     }
 

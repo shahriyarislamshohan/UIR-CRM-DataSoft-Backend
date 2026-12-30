@@ -152,7 +152,7 @@ class TicketViewMapper {
                 People.withNow(ticket, false, c.adminsDecide(), reader), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(false, true), returned(c, true), forDatasoft(c.dispute(), reader), ticket.getHoldReasonCode(), solutionForDatasoft(ticket),
-                ticket.getCloseReason(), linked(ticket), null, notes(ticket, reader, Visibility.DATASOFT, Visibility.BOTH), ticket.getDatasoftSummary(),
+                ticket.getCloseReason(), linkedForDatasoft(ticket), null, notes(ticket, reader, Visibility.DATASOFT, Visibility.BOTH), ticket.getDatasoftSummary(),
                 ticket.getRoute(), name(ticket.getAnalyzer()), name(ticket.getPm()), name(ticket.getGeneralAdmin()),
                 ticket.getTeam() == null ? null : ticket.getTeam().getName(), rules.available(reader, ticket));
     }
@@ -167,7 +167,7 @@ class TicketViewMapper {
                 People.withNow(ticket, false, c.adminsDecide(), reader), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
                 c.questions(false, true), returned(c, true), forDatasoft(c.dispute(), reader), ticket.getHoldReasonCode(), solutionForDatasoft(ticket),
-                ticket.getCloseReason(), linked(ticket), null, notes(ticket, reader, kinds), ticket.getDatasoftSummary(), ticket.getRoute(),
+                ticket.getCloseReason(), linkedForDatasoft(ticket), null, notes(ticket, reader, kinds), ticket.getDatasoftSummary(), ticket.getRoute(),
                 name(ticket.getAnalyzer()), name(ticket.getPm()), name(ticket.getGeneralAdmin()), ticket.getTeam() == null ? null : ticket.getTeam().getName(),
                 ticket.isPmCheckPending(), leads ? assignees(ticket) : List.of(), rules.available(reader, ticket));
     }
@@ -185,7 +185,7 @@ class TicketViewMapper {
                 c.priority(), ticket.getPriority() != null, ticket.getDueAt(), c.reason(), c.stopped(), c.late(), c.near(),
                 People.withNow(ticket, false, c.adminsDecide(), reader), ticket.getUpdatedAt(), ticket.getVersion(), ticket.getDescription(),
                 ticket.getReportedUrgency(), ticket.getIssueStartedAt(), ticket.getSubmittedAt(), ticket.getReporter().getFullName(), c.files(),
-                c.questions(false, true), ticket.getHoldReasonCode(), solutionForDatasoft(ticket), ticket.getCloseReason(), linked(ticket), null,
+                c.questions(false, true), ticket.getHoldReasonCode(), solutionForDatasoft(ticket), ticket.getCloseReason(), linkedForDatasoft(ticket), null,
                 ownNotes(ticket, reader), ticket.getDatasoftSummary(), name(ticket.getPm()), mine.getWorkStatus(), mine.getPendingReasonCode(),
                 mine.getPendingNote(), mine.getDoneNote(), all.size() > 1, rules.available(reader, ticket));
     }
@@ -205,6 +205,11 @@ class TicketViewMapper {
 
     private static String name(AppUser user) {
         return user == null ? null : user.getFullName();
+    }
+
+    /** Datasoft must not learn the number of a ticket that was never sent (4.2, rule 4). */
+    static String linkedForDatasoft(Ticket ticket) {
+        return ticket.getLinkedTicket() == null || ticket.getLinkedTicket().getSentToDatasoftAt() == null ? null : linked(ticket);
     }
 
     private static String linked(Ticket ticket) {

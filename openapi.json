@@ -1203,6 +1203,9 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "linkedTicketNo" : {
+            "type" : "string"
+          },
           "problem" : {
             "$ref" : "#/components/schemas/ErrorCode"
           },
