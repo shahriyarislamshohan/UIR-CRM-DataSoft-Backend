@@ -358,6 +358,11 @@
       },
       "AskPmRequest" : {
         "properties" : {
+          "adminReason" : {
+            "maxLength" : 1000,
+            "minLength" : 0,
+            "type" : "string"
+          },
           "expectedVersion" : {
             "format" : "int64",
             "type" : "integer"
@@ -656,7 +661,7 @@
             "$ref" : "#/components/schemas/DisputeStage"
           }
         },
-        "required" : [ "continueWork", "files" ],
+        "required" : [ "clientReason", "continueWork", "files", "openedAt", "stage" ],
         "type" : "object"
       },
       "ClientProductRequest" : {
@@ -1016,6 +1021,11 @@
       },
       "ConfirmProposalRequest" : {
         "properties" : {
+          "adminReason" : {
+            "maxLength" : 1000,
+            "minLength" : 0,
+            "type" : "string"
+          },
           "expectedVersion" : {
             "format" : "int64",
             "type" : "integer"
@@ -1122,6 +1132,9 @@
       },
       "DatasoftDispute" : {
         "properties" : {
+          "askedPmName" : {
+            "type" : "string"
+          },
           "clientReason" : {
             "type" : "string"
           },
@@ -1166,7 +1179,7 @@
             "$ref" : "#/components/schemas/DisputeStage"
           }
         },
-        "required" : [ "continueWork", "files" ],
+        "required" : [ "clientReason", "continueWork", "files", "openedAt", "stage" ],
         "type" : "object"
       },
       "DatasoftPreview" : {
@@ -1190,6 +1203,9 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "problem" : {
+            "$ref" : "#/components/schemas/ErrorCode"
+          },
           "problems" : {
             "items" : {
               "type" : "string"
@@ -1212,7 +1228,7 @@
             "$ref" : "#/components/schemas/Priority"
           }
         },
-        "required" : [ "canSend", "files", "problems" ],
+        "required" : [ "canSend", "clientName", "description", "files", "problems", "product", "reporterName", "ticketNo", "title", "urgency" ],
         "type" : "object"
       },
       "DatasoftTicketView" : {
@@ -1326,6 +1342,9 @@
             },
             "submittedAt" : {
               "format" : "date-time",
+              "type" : "string"
+            },
+            "teamName" : {
               "type" : "string"
             },
             "ticketNo" : {
@@ -2781,8 +2800,36 @@
         "required" : [ "developerIds", "expectedVersion", "priority" ],
         "type" : "object"
       },
+      "PmChoice" : {
+        "properties" : {
+          "fullName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "suggested" : {
+            "type" : "boolean"
+          },
+          "teamId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "teamName" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "fullName", "id", "suggested" ],
+        "type" : "object"
+      },
       "PmOpinionRequest" : {
         "properties" : {
+          "adminReason" : {
+            "maxLength" : 1000,
+            "minLength" : 0,
+            "type" : "string"
+          },
           "expectedVersion" : {
             "format" : "int64",
             "type" : "integer"
@@ -3035,9 +3082,12 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "supported" : {
+            "type" : "boolean"
           }
         },
-        "required" : [ "id", "name" ],
+        "required" : [ "id", "name", "supported" ],
         "type" : "object"
       },
       "ProductRequest" : {
@@ -3069,6 +3119,11 @@
       },
       "ProposalRequest" : {
         "properties" : {
+          "adminReason" : {
+            "maxLength" : 1000,
+            "minLength" : 0,
+            "type" : "string"
+          },
           "expectedVersion" : {
             "format" : "int64",
             "type" : "integer"
@@ -3261,6 +3316,11 @@
       },
       "RecheckRequest" : {
         "properties" : {
+          "adminReason" : {
+            "maxLength" : 1000,
+            "minLength" : 0,
+            "type" : "string"
+          },
           "expectedVersion" : {
             "format" : "int64",
             "type" : "integer"
@@ -3474,7 +3534,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "files" ],
+        "required" : [ "files", "reason", "returnedAt" ],
         "type" : "object"
       },
       "ReturnTicketRequest" : {
@@ -4097,9 +4157,27 @@
       },
       "TicketChoices" : {
         "properties" : {
+          "datasoftAdmins" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PersonChoice"
+            },
+            "type" : "array"
+          },
           "deadlines" : {
             "items" : {
               "$ref" : "#/components/schemas/DeadlineChoice"
+            },
+            "type" : "array"
+          },
+          "pms" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PmChoice"
+            },
+            "type" : "array"
+          },
+          "products" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProductChoice"
             },
             "type" : "array"
           },
@@ -4119,7 +4197,7 @@
             "type" : "array"
           }
         },
-        "required" : [ "deadlines", "solvers", "supervisorIsOnLeave", "supervisors" ],
+        "required" : [ "datasoftAdmins", "deadlines", "pms", "products", "solvers", "supervisorIsOnLeave", "supervisors" ],
         "type" : "object"
       },
       "TicketRoute" : {

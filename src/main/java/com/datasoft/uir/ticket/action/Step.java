@@ -74,6 +74,15 @@ final class Step {
         notifier.tell(to, actor.getId(), NotificationType.NEEDS_ME, NotificationLevel.IMPORTANT, ticket, title, ticket.getTitle());
     }
 
+    /** urgent: always shown and sent again when nobody opens it (10.1). */
+    void needs(AppUser to, String title, boolean urgent) {
+        if (urgent) {
+            notifier.tell(to, actor.getId(), NotificationType.CRITICAL_TICKET, NotificationLevel.CRITICAL, ticket, title, ticket.getTitle());
+        } else {
+            needs(to, title);
+        }
+    }
+
     /** Only to know. */
     void inform(AppUser to, String title) {
         notifier.tell(to, actor.getId(), NotificationType.STATUS_CHANGED, NotificationLevel.SMALL, ticket, title, ticket.getTitle());

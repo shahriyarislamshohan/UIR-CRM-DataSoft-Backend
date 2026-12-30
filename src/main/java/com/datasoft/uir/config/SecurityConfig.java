@@ -54,8 +54,12 @@ public class SecurityConfig {
                         // Who sees which ticket is decided in TicketAccess, and who may do what in ActionRules.
                         .requestMatchers(HttpMethod.GET, "/api/v1/tickets/{ticketNo}/history").hasAuthority("HISTORY_VIEW")
                         .requestMatchers(HttpMethod.GET, "/api/v1/tickets", "/api/v1/tickets/{ticketNo}",
-                                "/api/v1/tickets/{ticketNo}/tracking", "/api/v1/tickets/{ticketNo}/choices", "/api/v1/files/{id}").authenticated()
+                                "/api/v1/tickets/{ticketNo}/tracking", "/api/v1/tickets/{ticketNo}/choices",
+                                "/api/v1/tickets/{ticketNo}/datasoft-preview", "/api/v1/tickets/{ticketNo}/route-suggestion", "/api/v1/files/{id}").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/tickets/{ticketNo}/actions/{action}", "/api/v1/tickets/{ticketNo}/notes",
+                                "/api/v1/tickets/{ticketNo}/dispute/ask-pm", "/api/v1/tickets/{ticketNo}/dispute/pm-opinion",
+                                "/api/v1/tickets/{ticketNo}/dispute/recheck", "/api/v1/tickets/{ticketNo}/dispute/proposal",
+                                "/api/v1/tickets/{ticketNo}/dispute/proposal/confirm",
                                 "/api/v1/files").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/{id}/backup", "/api/v1/users/{id}/leave").authenticated()
                         .requestMatchers("/api/v1/users", "/api/v1/users/{id}", "/api/v1/users/{id}/resend-invite",

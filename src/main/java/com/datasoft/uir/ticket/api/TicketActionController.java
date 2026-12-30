@@ -4,8 +4,10 @@ import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
 
 import com.datasoft.uir.auth.CurrentUser;
 import com.datasoft.uir.auth.Me;
+import com.datasoft.uir.ticket.action.ActionRunner.Ask;
+import com.datasoft.uir.ticket.action.IntakeService;
+import com.datasoft.uir.ticket.action.PlanService;
 import com.datasoft.uir.ticket.action.TicketActionService;
-import com.datasoft.uir.ticket.action.TicketActionService.Ask;
 import com.datasoft.uir.ticket.domain.HoldReason;
 import com.datasoft.uir.ticket.domain.Priority;
 import com.datasoft.uir.ticket.domain.TicketStatus;
@@ -32,10 +34,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class TicketActionController {
 
     private final TicketActionService actions;
+    private final IntakeService intake;
+    private final PlanService planning;
     private final TicketReads reads;
 
-    TicketActionController(TicketActionService actions, TicketReads reads) {
+    TicketActionController(TicketActionService actions, IntakeService intake, PlanService planning, TicketReads reads) {
         this.actions = actions;
+        this.intake = intake;
+        this.planning = planning;
         this.reads = reads;
     }
 
@@ -77,8 +83,9 @@ public class TicketActionController {
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/send-to-datasoft")
-    TicketView sendToDatasoft(@PathVariable String ticketNo, @Valid @RequestBody SendToDatasoftRequest request) {
-        throw notBuiltYet();
+    TicketView sendToDatasoft(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody SendToDatasoftRequest request) {
+        intake.sendToDatasoft(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.productId(), request.summary());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/start-inside")
@@ -112,18 +119,22 @@ public class TicketActionController {
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/answer-client")
-    TicketView answerClient(@PathVariable String ticketNo, @Valid @RequestBody AnswerClientRequest request) {
-        throw notBuiltYet();
+    TicketView answerClient(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody AnswerClientRequest request) {
+        intake.answerClient(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.answer(), request.fileIds());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/accept-return")
-    TicketView acceptReturn(@PathVariable String ticketNo, @Valid @RequestBody AcceptReturnRequest request) {
-        throw notBuiltYet();
+    TicketView acceptReturn(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody AcceptReturnRequest request) {
+        intake.acceptReturn(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()));
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/disagree")
-    TicketView disagree(@PathVariable String ticketNo, @Valid @RequestBody DisagreeRequest request) {
-        throw notBuiltYet();
+    TicketView disagree(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody DisagreeRequest request) {
+        intake.disagree(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.reason(), request.fileIds(),
+                request.stopsOurBusiness());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/feedback-works")
@@ -158,23 +169,27 @@ public class TicketActionController {
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/route-to-pm")
-    TicketView routeToPm(@PathVariable String ticketNo, @Valid @RequestBody RouteToPmRequest request) {
-        throw notBuiltYet();
+    TicketView routeToPm(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody RouteToPmRequest request) {
+        intake.routeToPm(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.teamId(), request.pmId(), request.note());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/route-to-general")
-    TicketView routeToGeneral(@PathVariable String ticketNo, @Valid @RequestBody RouteToGeneralRequest request) {
-        throw notBuiltYet();
+    TicketView routeToGeneral(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody RouteToGeneralRequest request) {
+        intake.routeToGeneral(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.datasoftAdminId(), request.note());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/ask-client")
-    TicketView askClient(@PathVariable String ticketNo, @Valid @RequestBody AskClientRequest request) {
-        throw notBuiltYet();
+    TicketView askClient(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody AskClientRequest request) {
+        intake.askClient(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.question());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/return")
-    TicketView returnTicket(@PathVariable String ticketNo, @Valid @RequestBody ReturnTicketRequest request) {
-        throw notBuiltYet();
+    TicketView returnTicket(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ReturnTicketRequest request) {
+        intake.returnTicket(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.reason(), request.fileIds());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/pm-send-back")
@@ -183,8 +198,10 @@ public class TicketActionController {
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/plan")
-    TicketView plan(@PathVariable String ticketNo, @Valid @RequestBody PlanRequest request) {
-        throw notBuiltYet();
+    TicketView plan(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody PlanRequest request) {
+        planning.plan(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.priority(), request.dueAt(), request.developerIds(),
+                request.note());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/actions/change-assignees")

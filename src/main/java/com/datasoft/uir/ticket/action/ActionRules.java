@@ -1,12 +1,21 @@
 package com.datasoft.uir.ticket.action;
 
+import static com.datasoft.uir.ticket.domain.TicketStatus.IN_PROGRESS;
 import static com.datasoft.uir.ticket.domain.TicketStatus.IN_REVIEW;
 import static com.datasoft.uir.ticket.domain.TicketStatus.NEW;
 import static com.datasoft.uir.ticket.domain.TicketStatus.ON_HOLD;
+import static com.datasoft.uir.ticket.domain.TicketStatus.PLANNED;
+import static com.datasoft.uir.ticket.domain.TicketStatus.RETURNED;
+import static com.datasoft.uir.ticket.domain.TicketStatus.WAITING_FOR_CLIENT;
+import static com.datasoft.uir.ticket.domain.TicketStatus.WITH_DATASOFT;
 import static com.datasoft.uir.ticket.domain.TicketStatus.WITH_INTERNAL_SOLVER;
 
 import com.datasoft.uir.common.error.ApiException;
 import com.datasoft.uir.common.error.ErrorCode;
+import com.datasoft.uir.dispute.DisputeStage;
+import com.datasoft.uir.dispute.ProblemOwner;
+import com.datasoft.uir.dispute.TicketDispute;
+import com.datasoft.uir.dispute.TicketDisputeRepository;
 import com.datasoft.uir.ticket.access.Reader;
 import com.datasoft.uir.ticket.domain.InfoRequestKind;
 import com.datasoft.uir.ticket.domain.Ticket;
@@ -14,6 +23,7 @@ import com.datasoft.uir.ticket.domain.TicketAction;
 import com.datasoft.uir.ticket.domain.TicketInfoRequestRepository;
 import com.datasoft.uir.ticket.domain.TicketRoute;
 import com.datasoft.uir.ticket.domain.TicketStatus;
+import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.Role;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -32,22 +42,44 @@ import org.springframework.stereotype.Component;
 public class ActionRules {
 
     /** What a rule may need to know, besides the ticket. */
-    record Facts(Ticket ticket, boolean reporterIsAsked) {
+    record Facts(Ticket ticket, boolean reporterIsAsked, TicketDispute dispute) {
+
+        boolean disputeIsAt(DisputeStage stage) {
+            return dispute != null && dispute.getStage() == stage;
+        }
+
+        boolean disputeIsOpen() {
+            return dispute != null && dispute.getStage() != DisputeStage.RESOLVED;
+        }
+
+        boolean decidedFor(ProblemOwner owner) {
+            return dispute != null && dispute.getFinalOwner() == owner;
+        }
     }
 
     /** The relation to the ticket. The Overall Administrator does not need one. */
     private enum Who {
-        REPORTER((reader, ticket) -> reader.role() == Role.ROOT_USER && reader.is(ticket.getReporter())),
-        SUPERVISOR((reader, ticket) -> reader.role() == Role.CLIENT_SUPERVISOR && reader.is(ticket.getSupervisor())),
+        REPORTER((reader, facts) -> reader.role() == Role.ROOT_USER && reader.is(facts.ticket().getReporter())),
+        SUPERVISOR((reader, facts) -> reader.role() == Role.CLIENT_SUPERVISOR && reader.is(facts.ticket().getSupervisor())),
         /** An Internal Solver, or a supervisor who solves it. */
-        SOLVER((reader, ticket) -> reader.ofClient() && reader.is(ticket.getInternalSolver())),
-        CLIENT_ADMIN((reader, ticket) -> reader.role() == Role.CLIENT_ADMIN),
+        SOLVER((reader, facts) -> reader.ofClient() && reader.is(facts.ticket().getInternalSolver())),
+        /** Every Analyzer who is linked to the client. TicketAccess checked the link already. */
+        ANALYZER((reader, facts) -> reader.role() == Role.ISSUE_ANALYZER),
+        PM((reader, facts) -> reader.role() == Role.PROJECT_MANAGER && reader.is(facts.ticket().getPm())),
+        /** The PM who was asked for an opinion in the dispute. */
+        ASKED_PM((reader, facts) -> reader.role() == Role.PROJECT_MANAGER && facts.dispute() != null && reader.is(facts.dispute().getRecheckPm())),
+        /** The permission DISPUTE_DECIDE makes someone an administrator of the dispute, on the own side. */
+        DECIDER((reader, facts) -> true),
+        /** Nobody confirms a proposal of the own side, and never the own one. */
+        OTHER_SIDE((reader, facts) -> facts.dispute() == null || facts.dispute().getProposedBy() == null
+                || isOtherSide(reader, facts.dispute().getProposedBy())),
+        CLIENT_ADMIN((reader, facts) -> reader.role() == Role.CLIENT_ADMIN),
         /** Everyone who can see the ticket, except the Root User, who cannot read notes either. */
-        NOTE_READER((reader, ticket) -> reader.role() != Role.ROOT_USER);
+        NOTE_READER((reader, facts) -> reader.role() != Role.ROOT_USER);
 
-        private final BiPredicate<Reader, Ticket> fits;
+        private final BiPredicate<Reader, Facts> fits;
 
-        Who(BiPredicate<Reader, Ticket> fits) {
+        Who(BiPredicate<Reader, Facts> fits) {
             this.fits = fits;
         }
     }
@@ -60,6 +92,24 @@ public class ActionRules {
 
     private static void rule(TicketAction action, Who who, String permission, Set<TicketStatus> from, Predicate<Facts> also) {
         RULES.put(action, new Rule(who, permission, from, also));
+    }
+
+    /** The Overall Administrator belongs to no side, so everyone except the person may confirm. */
+    private static boolean isOtherSide(Reader reader, AppUser proposer) {
+        if (proposer.getId() == reader.me().id()) {
+            return false;
+        }
+        return proposer.getRole() == Role.OVERALL_ADMIN || reader.isOverallAdmin() || (proposer.getClient() == null) == reader.ofClient();
+    }
+
+    /** Every action of Datasoft needs a route that is not INTERNAL. Otherwise an Analyzer could act on a ticket that went back (5.1). */
+    private static boolean atDatasoft(Facts facts) {
+        return facts.ticket().getRoute() != TicketRoute.INTERNAL;
+    }
+
+    /** Not with a PM, and nobody waits for a recheck. */
+    private static boolean withTheAnalyzer(Facts facts) {
+        return atDatasoft(facts) && facts.ticket().getPm() == null && !facts.disputeIsOpen();
     }
 
     /** Every inside action needs the route INTERNAL, because ON_HOLD is used by both sides (5.1). */
@@ -83,41 +133,68 @@ public class ActionRules {
         rule(TicketAction.SOLVE_INSIDE, Who.SOLVER, "TICKET_SOLVE_INSIDE", work, ActionRules::inside);
         rule(TicketAction.SEND_BACK, Who.SOLVER, "TICKET_SOLVE_INSIDE", work, ActionRules::inside);
         rule(TicketAction.REASSIGN_SUPERVISOR, Who.CLIENT_ADMIN, null, EnumSet.complementOf(EnumSet.of(TicketStatus.CLOSED)), facts -> true);
+        // Datasoft (5.3 and 5.5)
+        Set<TicketStatus> arrived = EnumSet.of(WITH_DATASOFT);
+        Set<TicketStatus> notClosed = EnumSet.complementOf(EnumSet.of(TicketStatus.CLOSED));
+        rule(TicketAction.SEND_TO_DATASOFT, Who.SUPERVISOR, "TICKET_REVIEW", review, facts -> inside(facts) && !facts.decidedFor(ProblemOwner.CLIENT));
+        rule(TicketAction.ANSWER_CLIENT, Who.SUPERVISOR, "TICKET_REVIEW", EnumSet.of(WAITING_FOR_CLIENT), ActionRules::atDatasoft);
+        rule(TicketAction.ACCEPT_RETURN, Who.SUPERVISOR, "TICKET_REVIEW", EnumSet.of(RETURNED), ActionRules::inside);
+        rule(TicketAction.DISAGREE, Who.SUPERVISOR, "TICKET_REVIEW", EnumSet.of(RETURNED), facts -> inside(facts) && facts.dispute() == null);
+        rule(TicketAction.ROUTE_TO_PM, Who.ANALYZER, "TICKET_ANALYZE", arrived, ActionRules::withTheAnalyzer);
+        rule(TicketAction.ROUTE_TO_GENERAL, Who.ANALYZER, "TICKET_ANALYZE", arrived, ActionRules::withTheAnalyzer);
+        rule(TicketAction.ASK_CLIENT, Who.ANALYZER, "TICKET_ANALYZE", EnumSet.of(WITH_DATASOFT, PLANNED, IN_PROGRESS, ON_HOLD), ActionRules::atDatasoft);
+        rule(TicketAction.RETURN, Who.ANALYZER, "TICKET_ANALYZE", arrived, facts -> withTheAnalyzer(facts) && !facts.decidedFor(ProblemOwner.DATASOFT));
+        rule(TicketAction.PLAN, Who.PM, "TICKET_PLAN", arrived, ActionRules::atDatasoft);
+        rule(TicketAction.DISPUTE_ASK_PM, Who.ANALYZER, "TICKET_ANALYZE", notClosed,
+                facts -> facts.disputeIsAt(DisputeStage.RECHECK) && facts.dispute().getPmOpinionAt() == null);
+        rule(TicketAction.DISPUTE_PM_OPINION, Who.ASKED_PM, null, notClosed,
+                facts -> facts.disputeIsAt(DisputeStage.RECHECK) && facts.dispute().getPmAskedAt() != null && facts.dispute().getPmOpinionAt() == null);
+        // While the client owes an answer, the result could not put the ticket anywhere.
+        rule(TicketAction.DISPUTE_RECHECK, Who.ANALYZER, "TICKET_ANALYZE", EnumSet.complementOf(EnumSet.of(TicketStatus.CLOSED, WAITING_FOR_CLIENT)),
+                facts -> facts.disputeIsAt(DisputeStage.RECHECK) && facts.dispute().getPmOpinionAt() != null);
+        Set<TicketStatus> all = EnumSet.allOf(TicketStatus.class);
+        rule(TicketAction.DISPUTE_PROPOSE, Who.DECIDER, "DISPUTE_DECIDE", all, facts -> facts.disputeIsAt(DisputeStage.ADMIN_DECISION));
+        rule(TicketAction.DISPUTE_CONFIRM, Who.OTHER_SIDE, "DISPUTE_DECIDE", all,
+                facts -> facts.disputeIsAt(DisputeStage.ADMIN_DECISION) && facts.dispute().getProposedAt() != null);
         rule(TicketAction.ADD_NOTE, Who.NOTE_READER, null, EnumSet.allOf(TicketStatus.class), facts -> true);
     }
 
     private final TicketInfoRequestRepository questions;
+    private final TicketDisputeRepository disputes;
 
-    public ActionRules(TicketInfoRequestRepository questions) {
+    public ActionRules(TicketInfoRequestRepository questions, TicketDisputeRepository disputes) {
         this.questions = questions;
+        this.disputes = disputes;
     }
 
     private Facts facts(Ticket ticket) {
-        return new Facts(ticket, questions.open(ticket.getId(), InfoRequestKind.REPORTER).isPresent());
+        return new Facts(ticket, questions.open(ticket.getId(), InfoRequestKind.REPORTER).isPresent(), disputes.ofTicket(ticket.getId()).orElse(null));
     }
 
     /** The buttons of this person, in the order of the enum. */
     public List<TicketAction> available(Reader reader, Ticket ticket) {
         Facts facts = facts(ticket);
-        return RULES.keySet().stream().filter(action -> mayDo(RULES.get(action), reader, ticket) && isPossible(RULES.get(action), facts)).toList();
+        return RULES.keySet().stream().filter(action -> mayDo(RULES.get(action), reader, facts) && isPossible(RULES.get(action), facts)).toList();
     }
 
     /** The person can see the ticket, that is checked before. */
     void check(TicketAction action, Reader reader, Ticket ticket) {
         Rule rule = RULES.get(action);
-        if (!mayDo(rule, reader, ticket)) {
+        Facts facts = facts(ticket);
+        if (!mayDo(rule, reader, facts)) {
             throw new ApiException(ErrorCode.FORBIDDEN, "You are not allowed to do this.");
         }
-        if (!isPossible(rule, facts(ticket))) {
+        if (!isPossible(rule, facts)) {
             throw ticket.getStatus() == TicketStatus.CLOSED
                     ? new ApiException(ErrorCode.TICKET_CLOSED, "This ticket is closed, so this is not possible any more.")
                     : new ApiException(ErrorCode.ACTION_NOT_ALLOWED, "This is not possible in the current status of the ticket.");
         }
     }
 
-    private static boolean mayDo(Rule rule, Reader reader, Ticket ticket) {
-        return reader.isOverallAdmin()
-                || (rule.who().fits.test(reader, ticket) && (rule.permission() == null || reader.may(rule.permission())));
+    private static boolean mayDo(Rule rule, Reader reader, Facts facts) {
+        // Also the Overall Administrator cannot confirm the own proposal.
+        return (reader.isOverallAdmin() && rule.who() != Who.OTHER_SIDE)
+                || (rule.who().fits.test(reader, facts) && (rule.permission() == null || reader.may(rule.permission())));
     }
 
     private static boolean isPossible(Rule rule, Facts facts) {

@@ -17,5 +17,5 @@ public record DatasoftTicketView(@NotNull String ticketNo, @NotNull String title
         long version, @NotNull String description, @NotNull Priority reportedUrgency, Instant issueStartedAt, @NotNull Instant submittedAt,
         @NotNull String reporterName, List<FileView> files, List<Question> questions, ReturnInfo returned, DatasoftDispute dispute, HoldReason holdReason,
         String solutionNote, CloseReason closeReason, String linkedTicketNo, Rating rating, List<Note> notes,
-        String datasoftSummary, TicketRoute route, String analyzerName, String pmName, String generalAdminName, List<TicketAction> availableActions) implements TicketView {
+        String datasoftSummary, TicketRoute route, String analyzerName, String pmName, String generalAdminName, String teamName, List<TicketAction> availableActions) implements TicketView {
 }

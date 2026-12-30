@@ -4,14 +4,16 @@ import static com.datasoft.uir.common.error.ApiException.notBuiltYet;
 
 import com.datasoft.uir.auth.CurrentUser;
 import com.datasoft.uir.auth.Me;
+import com.datasoft.uir.common.error.ErrorCode;
 import com.datasoft.uir.common.paging.PageQuery;
 import com.datasoft.uir.common.paging.PageResponse;
 import com.datasoft.uir.dispute.ProblemOwner;
 import com.datasoft.uir.file.FileView;
+import com.datasoft.uir.ticket.action.DisputeService;
 import com.datasoft.uir.ticket.action.SubmitService;
 import com.datasoft.uir.ticket.action.SubmitService.NewTicket;
+import com.datasoft.uir.ticket.action.ActionRunner.Ask;
 import com.datasoft.uir.ticket.action.TicketActionService;
-import com.datasoft.uir.ticket.action.TicketActionService.Ask;
 import com.datasoft.uir.ticket.domain.Priority;
 import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.ticket.domain.Visibility;
@@ -44,12 +46,14 @@ public class TicketController {
     private final Drafts drafts;
     private final SubmitService submits;
     private final TicketActionService actions;
+    private final DisputeService disputes;
 
-    TicketController(TicketReads reads, Drafts drafts, SubmitService submits, TicketActionService actions) {
+    TicketController(TicketReads reads, Drafts drafts, SubmitService submits, TicketActionService actions, DisputeService disputes) {
         this.reads = reads;
         this.drafts = drafts;
         this.submits = submits;
         this.actions = actions;
+        this.disputes = disputes;
     }
 
     /** Products and supervisor for the form "Report a Problem". */
@@ -135,13 +139,13 @@ public class TicketController {
     }
 
     @GetMapping("/tickets/{ticketNo}/datasoft-preview")
-    DatasoftPreview datasoftPreview(@PathVariable String ticketNo, @RequestParam(required = false) Long productId) {
-        throw notBuiltYet();
+    DatasoftPreview datasoftPreview(@Me CurrentUser me, @PathVariable String ticketNo, @RequestParam(required = false) Long productId) {
+        return reads.datasoftPreview(me, ticketNo, productId);
     }
 
     @GetMapping("/tickets/{ticketNo}/route-suggestion")
-    RouteSuggestion routeSuggestion(@PathVariable String ticketNo) {
-        throw notBuiltYet();
+    RouteSuggestion routeSuggestion(@Me CurrentUser me, @PathVariable String ticketNo) {
+        return reads.routeSuggestion(me, ticketNo);
     }
 
     @GetMapping("/tickets/{ticketNo}/deadline-suggestion")
@@ -156,28 +160,33 @@ public class TicketController {
     }
 
     @PostMapping("/tickets/{ticketNo}/dispute/ask-pm")
-    TicketView askPm(@PathVariable String ticketNo, @Valid @RequestBody AskPmRequest request) {
-        throw notBuiltYet();
+    TicketView askPm(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody AskPmRequest request) {
+        disputes.askPm(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.pmId());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/dispute/pm-opinion")
-    TicketView givePmOpinion(@PathVariable String ticketNo, @Valid @RequestBody PmOpinionRequest request) {
-        throw notBuiltYet();
+    TicketView givePmOpinion(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody PmOpinionRequest request) {
+        disputes.pmOpinion(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.owner(), request.text());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/dispute/recheck")
-    TicketView finishRecheck(@PathVariable String ticketNo, @Valid @RequestBody RecheckRequest request) {
-        throw notBuiltYet();
+    TicketView finishRecheck(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody RecheckRequest request) {
+        disputes.recheck(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.owner(), request.note());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/dispute/proposal")
-    TicketView proposeOwner(@PathVariable String ticketNo, @Valid @RequestBody ProposalRequest request) {
-        throw notBuiltYet();
+    TicketView proposeOwner(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ProposalRequest request) {
+        disputes.propose(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()), request.owner(), request.note());
+        return reads.afterAction(me, ticketNo);
     }
 
     @PostMapping("/tickets/{ticketNo}/dispute/proposal/confirm")
-    TicketView confirmProposal(@PathVariable String ticketNo, @Valid @RequestBody ConfirmProposalRequest request) {
-        throw notBuiltYet();
+    TicketView confirmProposal(@Me CurrentUser me, @PathVariable String ticketNo, @Valid @RequestBody ConfirmProposalRequest request) {
+        disputes.confirm(new Ask(me, ticketNo, request.expectedVersion(), request.adminReason()));
+        return reads.afterAction(me, ticketNo);
     }
 
     /** The paging is for the finished work. The open work is always complete. */
@@ -200,7 +209,7 @@ public class TicketController {
             Instant issueStartedAt, @Size(max = 10) List<@NotNull Long> fileIds) {
     }
 
-    record ProductChoice(long id, @NotNull String name) {
+    record ProductChoice(long id, @NotNull String name, boolean supported) {
     }
 
     /** supervisorName is null when the administrator has not chosen one. Then nothing can be submitted. */
@@ -219,7 +228,12 @@ public class TicketController {
     record DeadlineChoice(@NotNull Priority priority, String within, Instant dueAt) {
     }
 
-    record TicketChoices(List<PersonChoice> solvers, List<PersonChoice> supervisors, boolean supervisorIsOnLeave, List<DeadlineChoice> deadlines) {
+    /** teamId is null when this PM leads no team of the client. Then the PM can only be asked for an opinion. */
+    record PmChoice(long id, @NotNull String fullName, Long teamId, String teamName, boolean suggested) {
+    }
+
+    record TicketChoices(List<PersonChoice> solvers, List<PersonChoice> supervisors, boolean supervisorIsOnLeave, List<DeadlineChoice> deadlines,
+            List<ProductChoice> products, List<PmChoice> pms, List<PersonChoice> datasoftAdmins) {
     }
 
     record DraftView(long id, Long productId, String title, String description, Priority urgency, Instant issueStartedAt, List<FileView> files,
@@ -252,10 +266,10 @@ public class TicketController {
     record HistoryLine(@NotNull Instant at, @NotNull String actorName, @NotNull String message, TicketStatus fromStatus, @NotNull TicketStatus toStatus) {
     }
 
-    /** Exactly what Datasoft gets. */
-    record DatasoftPreview(String ticketNo, String title, String description, String product, String clientName, String reporterName,
-            Priority urgency, Instant issueStartedAt, List<FileView> files,
-            boolean canSend, List<String> problems) {
+    /** Exactly what Datasoft gets. problem and problems say why it cannot be sent. */
+    record DatasoftPreview(@NotNull String ticketNo, @NotNull String title, @NotNull String description, @NotNull String product,
+            @NotNull String clientName, @NotNull String reporterName, @NotNull Priority urgency, Instant issueStartedAt, List<FileView> files,
+            boolean canSend, ErrorCode problem, List<String> problems) {
     }
 
     record RouteSuggestion(Long teamId, String teamName, Long pmId, String pmName) {
@@ -269,19 +283,19 @@ public class TicketController {
             @Size(max = 1000) String adminReason) {
     }
 
-    record AskPmRequest(@NotNull Long expectedVersion, @NotNull Long pmId) {
+    record AskPmRequest(@NotNull Long expectedVersion, @NotNull Long pmId, @Size(max = 1000) String adminReason) {
     }
 
-    record PmOpinionRequest(@NotNull Long expectedVersion, @NotNull ProblemOwner owner, @NotBlank @Size(max = 5000) String text) {
+    record PmOpinionRequest(@NotNull Long expectedVersion, @NotNull ProblemOwner owner, @NotBlank @Size(max = 5000) String text, @Size(max = 1000) String adminReason) {
     }
 
-    record RecheckRequest(@NotNull Long expectedVersion, @NotNull ProblemOwner owner, @NotBlank @Size(max = 5000) String note) {
+    record RecheckRequest(@NotNull Long expectedVersion, @NotNull ProblemOwner owner, @NotBlank @Size(max = 5000) String note, @Size(max = 1000) String adminReason) {
     }
 
-    record ProposalRequest(@NotNull Long expectedVersion, @NotNull ProblemOwner owner, @NotBlank @Size(max = 5000) String note) {
+    record ProposalRequest(@NotNull Long expectedVersion, @NotNull ProblemOwner owner, @NotBlank @Size(max = 5000) String note, @Size(max = 1000) String adminReason) {
     }
 
-    record ConfirmProposalRequest(@NotNull Long expectedVersion) {
+    record ConfirmProposalRequest(@NotNull Long expectedVersion, @Size(max = 1000) String adminReason) {
     }
 
     record MyWork(List<TicketRow> todo, List<TicketRow> working, PageResponse<TicketRow> done) {

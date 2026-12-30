@@ -49,7 +49,7 @@ public record Texts(String everyone, String client, String datasoft, String pm) 
             case ROOT_USER -> event.getPublicMessage();
             case CLIENT_SUPERVISOR, INTERNAL_SOLVER, CLIENT_ADMIN -> first(detail, event, "client");
             case ISSUE_ANALYZER, DATASOFT_ADMIN, DEVELOPER -> first(detail, event, "datasoft");
-            case PROJECT_MANAGER -> first(detail, event, "pm", "datasoft");
+            case PROJECT_MANAGER -> reader.seesDevelopersOf(event.getTicket()) ? first(detail, event, "pm", "datasoft") : first(detail, event, "datasoft");
             case OVERALL_ADMIN -> first(detail, event, "pm", "datasoft", "client");
         };
         return reader.role() == Role.OVERALL_ADMIN && detail.get(REASON) != null ? text + ". Reason of the administrator: " + detail.get(REASON) : text;

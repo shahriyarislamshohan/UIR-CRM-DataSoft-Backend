@@ -1,6 +1,7 @@
 package com.datasoft.uir.ticket.access;
 
 import com.datasoft.uir.auth.CurrentUser;
+import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.Role;
 import com.datasoft.uir.user.Side;
@@ -28,6 +29,11 @@ public record Reader(CurrentUser me, Set<Long> actingIds) {
     /** Is it this person, or someone they stand in for? */
     public boolean is(AppUser user) {
         return user != null && actingIds.contains(user.getId());
+    }
+
+    /** Only the PM of the ticket and the Overall Administrator (4.2, rule 3). A PM who is only asked for an opinion does not. */
+    public boolean seesDevelopersOf(Ticket ticket) {
+        return isOverallAdmin() || (role() == Role.PROJECT_MANAGER && is(ticket.getPm()));
     }
 
     public boolean may(String permission) {

@@ -6,6 +6,7 @@ import com.datasoft.uir.client.ClientProduct;
 import com.datasoft.uir.client.Product;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.Role;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 
@@ -37,6 +38,29 @@ public abstract class TicketFlow extends FlowTest {
         solver = person(Role.INTERNAL_SOLVER, client);
         clientAdmin = person(Role.CLIENT_ADMIN, client);
         jdbc.sql("UPDATE app_user SET supervisor_id = ? WHERE id = ?").params(supervisor.getId(), reporter.getId()).update();
+    }
+
+    protected AppUser analyzer;
+    protected AppUser pm;
+    protected AppUser developer;
+    protected AppUser datasoftAdmin;
+    protected long team;
+
+    /** People of Datasoft who work for this company, so it can send tickets. */
+    protected void linkDatasoft() {
+        analyzer = person(Role.ISSUE_ANALYZER, null);
+        pm = person(Role.PROJECT_MANAGER, null);
+        developer = person(Role.DEVELOPER, null);
+        datasoftAdmin = person(Role.DATASOFT_ADMIN, null);
+        jdbc.sql("INSERT INTO client_analyzer (client_id, analyzer_id, is_primary) VALUES (?, ?, TRUE)").params(client.getId(), analyzer.getId()).update();
+        jdbc.sql("INSERT INTO project_team (client_id, name, pm_id) VALUES (?, 'Team', ?)").params(client.getId(), pm.getId()).update();
+        team = jdbc.sql("SELECT id FROM project_team WHERE client_id = ?").param(client.getId()).query(Long.class).single();
+        jdbc.sql("INSERT INTO team_member (team_id, developer_id) VALUES (?, ?)").params(team, developer.getId()).update();
+        jdbc.sql("INSERT INTO team_product (client_product_id, team_id, client_id) VALUES (?, ?, ?)").params(product.getId(), team, client.getId()).update();
+    }
+
+    protected long upload(Browser browser, String name) throws Exception {
+        return browser.read(browser.upload("/files", new MockMultipartFile("file", name, null, ("Content of " + name).getBytes()))).path("id").asLong();
     }
 
     protected String newTicketBody(String title, String more) {

@@ -119,6 +119,39 @@ public class DeadlineService {
         });
     }
 
+    /** Datasoft waits for the client, so the time does not run. */
+    public void pause(Ticket ticket, Instant now) {
+        deadlines.lockActive(ticket.getId()).ifPresent(row -> row.setPausedAt(now));
+    }
+
+    /** Every time that is not used yet moves by the time that was left (6.3). When it was late already, only the last warning moves. */
+    public void resume(Ticket ticket, Instant now) {
+        deadlines.lockActive(ticket.getId()).filter(row -> row.getPausedAt() != null).ifPresent(row -> {
+            Instant stopped = row.getPausedAt();
+            WorkCalendar calendar = calendar();
+            if (!lateAt(row, now)) {
+                row.setDueAt(moved(row.getClockType(), calendar, row.getDueAt(), stopped, now));
+                row.setRemind75At(moved(row.getClockType(), calendar, row.getRemind75At(), stopped, now));
+                row.setRemind50At(moved(row.getClockType(), calendar, row.getRemind50At(), stopped, now));
+                ticket.setDueAt(row.getDueAt());
+            }
+            if (row.getEscalateAt() != null && row.getEscalatedAt() == null) {
+                row.setEscalateAt(moved(row.getClockType(), calendar, row.getEscalateAt(), stopped, now));
+            }
+            row.setPausedAt(null);
+        });
+    }
+
+    private static Instant moved(ClockType clock, WorkCalendar calendar, Instant time, Instant stopped, Instant now) {
+        if (!time.isAfter(stopped)) {
+            return time;
+        }
+        Duration left = clock == ClockType.CALENDAR ? Duration.between(stopped, time) : calendar.workingBetween(stopped, time);
+        Instant next = after(clock, calendar, now, left);
+        // A date outside the working hours has less working time than it looks. It never comes earlier than before.
+        return next.isBefore(time) ? time : next;
+    }
+
     /** While the clock is stopped, the time does not run. */
     public static boolean lateAt(TicketDeadline row, Instant now) {
         return (row.getPausedAt() == null ? now : row.getPausedAt()).isAfter(row.getDueAt());

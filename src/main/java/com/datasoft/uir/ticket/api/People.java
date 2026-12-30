@@ -4,8 +4,8 @@ import com.datasoft.uir.ticket.access.Reader;
 import com.datasoft.uir.ticket.domain.ActorRole;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketRoute;
+import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.user.AppUser;
-import com.datasoft.uir.user.Role;
 
 /** Which names a person may read (4.4). */
 final class People {
@@ -17,7 +17,7 @@ final class People {
     }
 
     /** The name next to a step in the history. */
-    static String actor(AppUser actor, ActorRole role, Reader reader) {
+    static String actor(AppUser actor, ActorRole role, Ticket ticket, Reader reader) {
         if (role == ActorRole.SYSTEM || actor == null) {
             return "UIR";
         }
@@ -29,12 +29,15 @@ final class People {
         if (reader.ofClient()) {
             return DATASOFT;
         }
-        boolean hidden = role == ActorRole.DEVELOPER && reader.role() != Role.PROJECT_MANAGER && !actor.getId().equals(reader.me().id());
+        boolean hidden = role == ActorRole.DEVELOPER && !reader.seesDevelopersOf(ticket) && !actor.getId().equals(reader.me().id());
         return hidden ? DEVELOPERS : actor.getFullName();
     }
 
-    /** Who has the ticket now. reporterIsAsked: the supervisor waits for an answer. */
-    static String withNow(Ticket ticket, boolean reporterIsAsked, Reader reader) {
+    /** Who has the ticket now. reporterIsAsked: the supervisor waits for an answer. adminsDecide: a dispute waits for both administrators. */
+    static String withNow(Ticket ticket, boolean reporterIsAsked, boolean adminsDecide, Reader reader) {
+        if (adminsDecide && ticket.getStatus() == TicketStatus.RETURNED) {
+            return "Both administrators";
+        }
         return switch (ticket.getStatus()) {
             case CLOSED -> "Nobody";
             case NEW, IN_REVIEW, WITH_INTERNAL_SOLVER, RETURNED, WAITING_FOR_CLIENT -> client(ticket, reporterIsAsked, reader);

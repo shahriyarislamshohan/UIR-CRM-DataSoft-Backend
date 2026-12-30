@@ -6,11 +6,13 @@ import com.datasoft.uir.common.error.ApiException;
 import com.datasoft.uir.common.error.ErrorCode;
 import com.datasoft.uir.common.settings.Setting;
 import com.datasoft.uir.common.settings.SettingsService;
+import com.datasoft.uir.dispute.TicketDispute;
 import com.datasoft.uir.ticket.access.Reader;
 import com.datasoft.uir.ticket.access.TicketAccess;
 import com.datasoft.uir.ticket.domain.InfoRequestKind;
 import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketInfoRequest;
+import com.datasoft.uir.ticket.domain.TicketReturn;
 import com.datasoft.uir.user.AppUserRepository;
 import com.datasoft.uir.user.Role;
 import java.io.IOException;
@@ -114,6 +116,22 @@ public class FileService {
             row.setOwnerType(AttachmentOwner.INFO);
             row.setTicket(question.getTicket());
             row.setInfoRequest(question);
+        });
+    }
+
+    public void attachToReturn(List<Attachment> files, TicketReturn returned) {
+        files.forEach(row -> {
+            row.setOwnerType(AttachmentOwner.RETURN);
+            row.setTicket(returned.getTicket());
+            row.setTicketReturn(returned);
+        });
+    }
+
+    public void attachToDispute(List<Attachment> files, TicketDispute dispute) {
+        files.forEach(row -> {
+            row.setOwnerType(AttachmentOwner.DISPUTE);
+            row.setTicket(dispute.getTicket());
+            row.setDispute(dispute);
         });
     }
 

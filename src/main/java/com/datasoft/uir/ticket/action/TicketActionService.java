@@ -1,13 +1,11 @@
 package com.datasoft.uir.ticket.action;
 
-import com.datasoft.uir.auth.CurrentUser;
-import com.datasoft.uir.common.error.ApiException;
-import com.datasoft.uir.common.error.ErrorCode;
+import static com.datasoft.uir.ticket.action.ActionRunner.broken;
+
 import com.datasoft.uir.deadline.DeadlineService;
 import com.datasoft.uir.file.FileService;
-import com.datasoft.uir.notification.Notifier;
 import com.datasoft.uir.ticket.access.Reader;
-import com.datasoft.uir.ticket.access.TicketAccess;
+import com.datasoft.uir.ticket.action.ActionRunner.Ask;
 import com.datasoft.uir.ticket.domain.CloseReason;
 import com.datasoft.uir.ticket.domain.InfoRequestKind;
 import com.datasoft.uir.ticket.domain.Priority;
@@ -15,7 +13,6 @@ import com.datasoft.uir.ticket.domain.Ticket;
 import com.datasoft.uir.ticket.domain.TicketAction;
 import com.datasoft.uir.ticket.domain.TicketInfoRequest;
 import com.datasoft.uir.ticket.domain.TicketInfoRequestRepository;
-import com.datasoft.uir.ticket.domain.TicketRepository;
 import com.datasoft.uir.ticket.domain.TicketStatus;
 import com.datasoft.uir.ticket.domain.Visibility;
 import com.datasoft.uir.user.AppUser;
@@ -23,8 +20,6 @@ import com.datasoft.uir.user.AppUserRepository;
 import com.datasoft.uir.user.Role;
 import com.datasoft.uir.user.UserStatus;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -32,62 +27,30 @@ import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Every change of a ticket goes through here (section 5). Only this package changes ticket.status. */
+/** The actions inside the client company (5.2). Only this package changes ticket.status. */
 @Service
 @Transactional
 public class TicketActionService {
 
-    private final TicketRepository tickets;
-    private final TicketAccess access;
-    private final ActionRules rules;
+    private final ActionRunner runner;
     private final TicketInfoRequestRepository questions;
     private final AppUserRepository users;
     private final DeadlineService deadlines;
     private final FileService files;
-    private final Notifier notifier;
     private final EntityManager em;
-    private final Clock clock;
 
-    public TicketActionService(TicketRepository tickets, TicketAccess access, ActionRules rules, TicketInfoRequestRepository questions,
-            AppUserRepository users, DeadlineService deadlines, FileService files, Notifier notifier, EntityManager em, Clock clock) {
-        this.tickets = tickets;
-        this.access = access;
-        this.rules = rules;
+    public TicketActionService(ActionRunner runner, TicketInfoRequestRepository questions, AppUserRepository users, DeadlineService deadlines,
+            FileService files, EntityManager em) {
+        this.runner = runner;
         this.questions = questions;
         this.users = users;
         this.deadlines = deadlines;
         this.files = files;
-        this.notifier = notifier;
         this.em = em;
-        this.clock = clock;
     }
 
-    /** What every request for an action has. */
-    public record Ask(CurrentUser me, String ticketNo, long expectedVersion, String adminReason) {
-    }
-
-    /** The same checks in the same order for every action: can they see it, is it the newest version, may they do it now. */
     private void act(Ask ask, TicketAction action, Consumer<Step> work) {
-        // First of all, so everything that is read after this is the newest.
-        Ticket ticket = tickets.lockByNo(ask.ticketNo()).orElseThrow(TicketAccess::notFound);
-        Reader reader = access.reader(ask.me());
-        if (!access.canSee(reader, ticket)) {
-            throw TicketAccess.notFound();
-        }
-        if (ticket.getVersion() != ask.expectedVersion()) {
-            throw new ApiException(ErrorCode.STALE_TICKET, "Someone changed this ticket. We loaded it again. Please check it and try once more.");
-        }
-        rules.check(action, reader, ticket);
-        String reason = ask.adminReason() == null || ask.adminReason().isBlank() ? null : ask.adminReason().strip();
-        if (reader.isOverallAdmin() && reason == null) {
-            throw broken("Please write a reason. It is saved in the history with your name.");
-        }
-        Step step = new Step(em, notifier, action, ticket, reader, users.findById(ask.me().id()).orElseThrow(), clock.instant(),
-                reader.isOverallAdmin() ? reason : null);
-        work.accept(step);
-        em.flush();
-        // Also when only other tables changed, for example a question. An old page must never win.
-        em.lock(ticket, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+        runner.act(ask, action, work);
     }
 
     // ---- check a new problem (UC8)
@@ -277,9 +240,5 @@ public class TicketActionService {
             step.history(Visibility.CLIENT, Texts.inside("Sent it back to the supervisor", "Sent it back: " + note.strip()));
             step.needs(step.ticket.getSupervisor(), step.actorFirstName() + " sent back " + step.ticket.getTicketNo());
         });
-    }
-
-    private static ApiException broken(String detail) {
-        return new ApiException(ErrorCode.RULE_BROKEN, detail);
     }
 }

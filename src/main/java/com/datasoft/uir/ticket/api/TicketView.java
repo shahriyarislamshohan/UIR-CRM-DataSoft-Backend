@@ -32,17 +32,17 @@ public sealed interface TicketView permits ClientTicketView, DatasoftTicketView,
     record Question(long id, @NotNull InfoRequestKind kind, @NotNull String question, @NotNull Instant askedAt, String answer, Instant answeredAt, List<FileView> files) {
     }
 
-    record ReturnInfo(String reason, Instant returnedAt, List<FileView> files) {
+    record ReturnInfo(@NotNull String reason, @NotNull Instant returnedAt, List<FileView> files) {
     }
 
     /** For the client. The opinion of the PM and the note of the recheck are private notes of Datasoft, so they are not here. */
-    record ClientDispute(DisputeStage stage, boolean continueWork, String clientReason, Instant openedAt, ProblemOwner proposedOwner,
+    record ClientDispute(@NotNull DisputeStage stage, boolean continueWork, @NotNull String clientReason, @NotNull Instant openedAt, ProblemOwner proposedOwner,
             String proposedNote, String proposedByName, ProblemOwner finalOwner, String finalNote, List<FileView> files) {
     }
 
-    record DatasoftDispute(DisputeStage stage, boolean continueWork, String clientReason, Instant openedAt, ProblemOwner proposedOwner,
+    record DatasoftDispute(@NotNull DisputeStage stage, boolean continueWork, @NotNull String clientReason, @NotNull Instant openedAt, ProblemOwner proposedOwner,
             String proposedNote, String proposedByName, ProblemOwner finalOwner, String finalNote, List<FileView> files,
-            ProblemOwner pmOpinionOwner, String pmOpinion, String recheckNote) {
+            String askedPmName, ProblemOwner pmOpinionOwner, String pmOpinion, String recheckNote) {
     }
 
     record Note(long id, @NotNull String authorName, @NotNull String text, @NotNull Instant createdAt) {

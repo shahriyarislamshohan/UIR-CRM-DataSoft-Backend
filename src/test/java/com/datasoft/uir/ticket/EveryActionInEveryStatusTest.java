@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -24,18 +25,32 @@ import tools.jackson.databind.JsonNode;
  */
 class EveryActionInEveryStatusTest extends TicketFlow {
 
-    private record Line(Role who, Set<TicketStatus> from, String body) {
+    /** INSIDE: never sent. BACK: sent and returned. DATASOFT: with Datasoft now. */
+    private enum Place {
+        INSIDE,
+        BACK,
+        DATASOFT
+    }
+
+    private record Line(Role who, Set<TicketStatus> from, String body, Place place) {
+
+        Line(Role who, Set<TicketStatus> from, String body) {
+            this(who, from, body, Place.INSIDE);
+        }
     }
 
     private final Map<TicketAction, Line> plan = new EnumMap<>(TicketAction.class);
     private final Map<Role, Browser> browsers = new LinkedHashMap<>();
+    private final Map<Role, String> emails = new EnumMap<>(Role.class);
     private int number;
 
     @BeforeEach
     void company() throws Exception {
         newCompany();
-        for (AppUser user : List.of(reporter, supervisor, solver, clientAdmin, person(Role.OVERALL_ADMIN, null))) {
+        linkDatasoft();
+        for (AppUser user : List.of(reporter, supervisor, solver, clientAdmin, analyzer, pm, developer, datasoftAdmin, person(Role.OVERALL_ADMIN, null))) {
             browsers.put(user.getRole(), logIn(user));
+            emails.put(user.getRole(), user.getEmail());
         }
         AppUser otherSupervisor = person(Role.CLIENT_SUPERVISOR, client);
         Set<TicketStatus> review = EnumSet.of(TicketStatus.IN_REVIEW);
@@ -53,6 +68,46 @@ class EveryActionInEveryStatusTest extends TicketFlow {
         plan.put(TicketAction.SEND_BACK, new Line(Role.INTERNAL_SOLVER, work, ",\"note\":\"Tried a new cable\""));
         plan.put(TicketAction.REASSIGN_SUPERVISOR, new Line(Role.CLIENT_ADMIN, EnumSet.complementOf(EnumSet.of(TicketStatus.CLOSED)),
                 ",\"supervisorId\":" + otherSupervisor.getId()));
+        // 5.3, and the actions of 5.2 that need Datasoft
+        Set<TicketStatus> arrived = EnumSet.of(TicketStatus.WITH_DATASOFT);
+        plan.put(TicketAction.SEND_TO_DATASOFT, new Line(Role.CLIENT_SUPERVISOR, review, ",\"productId\":" + product.getId()));
+        plan.put(TicketAction.ANSWER_CLIENT, new Line(Role.CLIENT_SUPERVISOR, EnumSet.of(TicketStatus.WAITING_FOR_CLIENT), ",\"answer\":\"Here\"", Place.DATASOFT));
+        plan.put(TicketAction.ACCEPT_RETURN, new Line(Role.CLIENT_SUPERVISOR, EnumSet.of(TicketStatus.RETURNED), "", Place.BACK));
+        plan.put(TicketAction.DISAGREE, new Line(Role.CLIENT_SUPERVISOR, EnumSet.of(TicketStatus.RETURNED),
+                ",\"reason\":\"No\",\"stopsOurBusiness\":false,\"fileIds\":[FILE]", Place.BACK));
+        plan.put(TicketAction.ROUTE_TO_PM, new Line(Role.ISSUE_ANALYZER, arrived, ",\"teamId\":" + team + ",\"pmId\":" + pm.getId(), Place.DATASOFT));
+        plan.put(TicketAction.ROUTE_TO_GENERAL, new Line(Role.ISSUE_ANALYZER, arrived, ",\"datasoftAdminId\":" + datasoftAdmin.getId(), Place.DATASOFT));
+        plan.put(TicketAction.ASK_CLIENT, new Line(Role.ISSUE_ANALYZER,
+                EnumSet.of(TicketStatus.WITH_DATASOFT, TicketStatus.PLANNED, TicketStatus.IN_PROGRESS, TicketStatus.ON_HOLD), ",\"question\":\"When?\"", Place.DATASOFT));
+        plan.put(TicketAction.RETURN, new Line(Role.ISSUE_ANALYZER, arrived, ",\"reason\":\"Not ours\",\"fileIds\":[FILE]", Place.DATASOFT));
+        plan.put(TicketAction.PLAN, new Line(Role.PROJECT_MANAGER, arrived, ",\"priority\":\"HIGH\",\"developerIds\":[" + developer.getId() + "]", Place.DATASOFT));
+    }
+
+    private void place(String ticketNo, Line line, TicketAction action, TicketStatus status) {
+        if (line.place() == Place.INSIDE) {
+            return;
+        }
+        // Only the PLAN needs a PM. The Analyzer acts while no PM has the ticket.
+        jdbc.sql("UPDATE ticket SET sent_to_datasoft_at = submitted_at, internal_solver_id = NULL, analyzer_id = ?, route = ?, status_before_wait = 'WITH_DATASOFT', pm_id = ?, team_id = ? WHERE ticket_no = ?")
+                .params(analyzer.getId(), line.place() == Place.BACK ? "INTERNAL" : "DATASOFT_DEV", action == TicketAction.PLAN ? pm.getId() : null,
+                        action == TicketAction.PLAN ? team : null, ticketNo).update();
+        jdbc.sql("INSERT INTO ticket_return (ticket_id, reason, returned_by, returned_at) SELECT id, 'R', ?, submitted_at FROM ticket WHERE ticket_no = ?")
+                .params(analyzer.getId(), ticketNo).update();
+        if (status == TicketStatus.WAITING_FOR_CLIENT) {
+            jdbc.sql("INSERT INTO ticket_info_request (ticket_id, kind, question, asked_by, asked_at) SELECT id, 'CLIENT', 'Q', ?, submitted_at FROM ticket WHERE ticket_no = ?")
+                    .params(analyzer.getId(), ticketNo).update();
+        }
+    }
+
+    /** 4.3 for these tickets. */
+    private static boolean sees(Role role, Line line, TicketAction action) {
+        return switch (role) {
+            case ROOT_USER, CLIENT_SUPERVISOR, CLIENT_ADMIN, OVERALL_ADMIN -> true;
+            case INTERNAL_SOLVER -> line.place() == Place.INSIDE;
+            case ISSUE_ANALYZER, DATASOFT_ADMIN -> line.place() != Place.INSIDE;
+            case PROJECT_MANAGER -> action == TicketAction.PLAN;
+            case DEVELOPER -> false;
+        };
     }
 
     /** A ticket that the solver has already, in the given status. */
@@ -76,22 +131,47 @@ class EveryActionInEveryStatusTest extends TicketFlow {
     void onlyTheRightPersonInTheRightStatusCanDoIt() throws Exception {
         List<String> wrong = new ArrayList<>();
         for (Map.Entry<TicketAction, Line> entry : plan.entrySet()) {
+            TicketAction action = entry.getKey();
+            Line line = entry.getValue();
             for (TicketStatus status : TicketStatus.values()) {
+                // A refused action must change nothing, so all who are refused share one ticket.
+                String shared = ticketFor(action, line, status);
                 for (Role role : browsers.keySet()) {
-                    String ticketNo = ticketIn(status, entry.getKey() == TicketAction.ANSWER_REPORTER);
-                    boolean mayDo = role == entry.getValue().who() || role == Role.OVERALL_ADMIN;
-                    boolean fits = entry.getValue().from().contains(status);
-                    int expected = !mayDo ? 403 : fits ? 200 : 409;
-                    String path = "/tickets/" + ticketNo + "/actions/" + entry.getKey().name().toLowerCase(Locale.ROOT).replace('_', '-');
-                    String reason = role == Role.OVERALL_ADMIN ? ",\"adminReason\":\"Test\"" : "";
-                    int found = browsers.get(role).post(path, "{\"expectedVersion\":0" + entry.getValue().body() + reason + "}").andReturn().getResponse().getStatus();
+                    boolean mayDo = role == line.who() || role == Role.OVERALL_ADMIN;
+                    int expected = !sees(role, line, action) ? 404 : !mayDo ? 403 : line.from().contains(status) ? 200 : 409;
+                    int found = ask(role, expected == 200 ? ticketFor(action, line, status) : shared, action, line);
                     if (found != expected) {
-                        wrong.add(entry.getKey() + " in " + status + " by " + role + ": " + found + ", not " + expected);
+                        wrong.add(action + " in " + status + " by " + role + ": " + found + ", not " + expected);
                     }
+                }
+                if (!column(shared, "CONCAT(status, version)").equals(status + "0")) {
+                    wrong.add(action + " in " + status + " was refused, but changed the ticket");
                 }
             }
         }
         assertThat(wrong).isEmpty();
+    }
+
+    private String ticketFor(TicketAction action, Line line, TicketStatus status) {
+        String ticketNo = ticketIn(status, action == TicketAction.ANSWER_REPORTER);
+        place(ticketNo, line, action, status);
+        return ticketNo;
+    }
+
+    private int ask(Role role, String ticketNo, TicketAction action, Line line) throws Exception {
+        String path = "/tickets/" + ticketNo + "/actions/" + action.name().toLowerCase(Locale.ROOT).replace('_', '-');
+        String reason = role == Role.OVERALL_ADMIN ? ",\"adminReason\":\"Test\"" : "";
+        String body = line.body().contains("FILE") ? line.body().replace("FILE", String.valueOf(proof(role))) : line.body();
+        return browsers.get(role).post(path, "{\"expectedVersion\":0" + body + reason + "}").andReturn().getResponse().getStatus();
+    }
+
+    /** A file that is not used yet. Without the upload, because the limit of 50 waiting files is not the subject here. */
+    private long proof(Role role) {
+        long owner = jdbc.sql("SELECT id FROM app_user WHERE email = ?").param(emails.get(role)).query(Long.class).single();
+        String key = UUID.randomUUID().toString();
+        jdbc.sql("INSERT INTO attachment (storage_key, original_name, content_type, size_bytes, sha256, uploaded_by, uploaded_at) VALUES (?, 'a.txt', 'text/plain', 1, ?, ?, '2026-01-01')")
+                .params(key, "0".repeat(64), owner).update();
+        return jdbc.sql("SELECT id FROM attachment WHERE storage_key = ?").param(key).query(Long.class).single();
     }
 
     /** The buttons on the page and the check of the server are the same table. */
@@ -100,8 +180,9 @@ class EveryActionInEveryStatusTest extends TicketFlow {
         for (TicketStatus status : TicketStatus.values()) {
             for (boolean withQuestion : new boolean[] {false, true}) {
                 String ticketNo = ticketIn(status, withQuestion);
-                for (Role role : browsers.keySet()) {
-                    List<String> expected = plan.entrySet().stream()
+                // Only the tickets inside the company. The buttons of Datasoft are in DisputeTest.
+                for (Role role : List.of(Role.ROOT_USER, Role.CLIENT_SUPERVISOR, Role.INTERNAL_SOLVER, Role.CLIENT_ADMIN, Role.OVERALL_ADMIN)) {
+                    List<String> expected = plan.entrySet().stream().filter(line -> line.getValue().place() == Place.INSIDE || line.getValue().place() == Place.BACK)
                             .filter(line -> (line.getValue().who() == role || role == Role.OVERALL_ADMIN) && line.getValue().from().contains(status))
                             .map(line -> line.getKey().name())
                             .filter(action -> !action.equals(withQuestion ? "ASK_REPORTER" : "ANSWER_REPORTER")).toList();
