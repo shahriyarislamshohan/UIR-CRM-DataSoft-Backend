@@ -90,12 +90,17 @@ public class ChatController {
             boolean lastFromMe, Instant lastMessageAt, int unread) {
     }
 
-    record MessageView(long id, @NotNull String senderName, boolean fromMe, @NotNull String text, List<FileView> files, @NotNull Instant createdAt, Instant editedAt,
+    /**
+     * senderName is already safe for the reader. developerNumber: only for developers, who never learn the names of each other. The same
+     * person always has the same number in one ticket.
+     */
+    record MessageView(long id, @NotNull String senderName, @NotNull String senderRole, Integer developerNumber, boolean fromMe, @NotNull String text, List<FileView> files, @NotNull Instant createdAt, Instant editedAt,
             boolean canEdit) {
     }
 
-    /** The oldest first. names: who can be mentioned with @. */
-    record MessagePage(List<MessageView> messages, boolean hasOlder, boolean canWrite, boolean closed, @NotNull String withName, String withRole, List<String> names) {
+    /** The oldest first. names: who can be mentioned with @. otherDevelopers: people without a name for this reader can read the chat too. */
+    record MessagePage(List<MessageView> messages, boolean hasOlder, boolean canWrite, boolean closed, @NotNull String withName, String withRole, List<String> names,
+            boolean otherDevelopers) {
     }
 
     /** clientMessageId stops double messages: the same id always gives the first message. */

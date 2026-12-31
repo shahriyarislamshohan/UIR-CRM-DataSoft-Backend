@@ -164,7 +164,7 @@ public class ChatService {
     }
 
     /** Who is on the other side, with names that this person may read. */
-    private record Others(String name, String role, List<String> names) {
+    private record Others(String name, String role, List<String> names, boolean hidden) {
     }
 
     private Others others(Ticket ticket, ChatChannel channel, Reader reader, ChatAccess.Known known) {
@@ -173,7 +173,8 @@ public class ChatService {
         // Developers talk with the PM. The others are not interesting for them.
         List<AppUser> shown = reader.role() == Role.DEVELOPER ? people.stream().filter(user -> user.getRole() == Role.PROJECT_MANAGER).toList() : people;
         String name = shown.isEmpty() ? "Nobody now" : shown.stream().map(user -> ChatAccess.name(user, channel, reader)).distinct().collect(Collectors.joining(" and "));
-        return new Others(name, shown.isEmpty() ? null : shown.getFirst().getRole().label(), names.stream().filter(one -> !one.equals("Development team")).toList());
+        return new Others(name, shown.isEmpty() ? null : shown.getFirst().getRole().label(), names.stream().filter(one -> !one.equals(ChatAccess.HIDDEN)).toList(),
+                names.contains(ChatAccess.HIDDEN));
     }
 
     private boolean canWrite(Ticket ticket, ChatChannel channel, Reader reader) {
@@ -192,13 +193,29 @@ public class ChatService {
                 .collect(Collectors.groupingBy(file -> file.getMessage().getId(), Collectors.mapping(FileService::view, Collectors.toList())));
         Others others = others(ticket, channel, reader, access.known(List.of(ticket)));
         boolean closed = ticket.getStatus() == TicketStatus.CLOSED;
-        return new MessagePage(shown.stream().map(message -> view(message, attached.getOrDefault(message.getId(), List.of()), reader, closed)).toList(), found.size() > PAGE,
-                canWrite(ticket, channel, reader), closed, others.name(), others.role(), others.names());
+        List<Long> developers = numbered(ticket, channel, reader);
+        return new MessagePage(shown.stream().map(message -> view(message, attached.getOrDefault(message.getId(), List.of()), reader, closed, developers)).toList(), found.size() > PAGE,
+                canWrite(ticket, channel, reader), closed, others.name(), others.role(), others.names(), others.hidden());
     }
 
+    /** Everyone who ever developed this ticket, in the order they came. Only developers need it: they see "Developer 2" and no name (4.4). */
+    private List<Long> numbered(Ticket ticket, ChatChannel channel, Reader reader) {
+        return channel == ChatChannel.PM_DEVELOPER && reader.role() == Role.DEVELOPER
+                ? em.createQuery("SELECT a.developer.id FROM TicketAssignment a WHERE a.ticket.id = :id ORDER BY a.id", Long.class).setParameter("id", ticket.getId()).getResultStream().distinct().toList()
+                : List.of();
+    }
+
+    /** For the answer to the own message. The writer needs no number for it. */
     private MessageView view(ChatMessage message, List<FileView> attached, Reader reader, boolean closed) {
-        boolean mine = message.getSender().getId() == reader.me().id();
-        return new MessageView(message.getId(), ChatAccess.name(message.getSender(), message.getChannel(), reader), mine, message.getBody(), attached, message.getCreatedAt(),
+        return view(message, attached, reader, closed, List.of());
+    }
+
+    private MessageView view(ChatMessage message, List<FileView> attached, Reader reader, boolean closed, List<Long> developers) {
+        AppUser sender = message.getSender();
+        boolean mine = sender.getId() == reader.me().id();
+        String name = ChatAccess.name(sender, message.getChannel(), reader);
+        int place = name.equals(ChatAccess.HIDDEN) ? developers.indexOf(sender.getId()) : -1;
+        return new MessageView(message.getId(), name, sender.getRole().label(), place < 0 ? null : place + 1, mine, message.getBody(), attached, message.getCreatedAt(),
                 message.getEditedAt(), mine && !closed && !clock.instant().isAfter(lastEdit(message)));
     }
 

@@ -10,6 +10,7 @@ import com.datasoft.uir.ticket.api.DashboardController.DashboardCard;
 import com.datasoft.uir.ticket.api.DashboardController.DashboardSection;
 import com.datasoft.uir.ticket.api.DashboardController.DashboardView;
 import com.datasoft.uir.ticket.api.DashboardController.WorkRow;
+import com.datasoft.uir.ticket.domain.WorkStatus;
 import com.datasoft.uir.user.Role;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -61,7 +62,7 @@ class Dashboard {
             case CLIENT_SUPERVISOR -> List.of(new Card(TicketGroup.TO_REVIEW, "New to check", "Most urgent first", false),
                     new Card(TicketGroup.INSIDE, "Inside", "With our own team", false), new Card(TicketGroup.AT_DATASOFT, "With Datasoft", "Datasoft team", false),
                     new Card(TicketGroup.CLIENT_MUST_ANSWER, "Waiting for me", "Datasoft needs an answer", false), late,
-                    new Card(TicketGroup.TO_CLOSE, "To close", "Solved, please confirm", false));
+                    new Card(TicketGroup.TO_CLOSE, "To close", "Solved, please confirm", false), new Card(TicketGroup.DONE, "Solved", "Finished and closed", false));
             case INTERNAL_SOLVER -> List.of(new Card(TicketGroup.MY_TASKS, "My tasks", "Open now", false), new Card(TicketGroup.DUE_TODAY, "Due today", "Until midnight", false), late);
             case CLIENT_ADMIN -> List.of(new Card(TicketGroup.OPEN, "Open tickets", "All of the company", false), disputes, late);
             case ISSUE_ANALYZER -> List.of(new Card(TicketGroup.TO_ROUTE, "New tickets", "From all clients", false),
@@ -81,7 +82,7 @@ class Dashboard {
             case ROOT_USER -> List.of(new Section(TicketGroup.TO_TRY, "Please check the fix"), new Section(TicketGroup.REPORTER_MUST_ANSWER, "Your supervisor needs details"));
             case CLIENT_SUPERVISOR -> List.of(new Section(TicketGroup.TO_REVIEW, "Check these first"), new Section(TicketGroup.TO_CLOSE, "Waiting to be closed"),
                     new Section(TicketGroup.CLIENT_MUST_ANSWER, "Datasoft needs your answer"), new Section(TicketGroup.INSIDE, "Inside our office"),
-                    new Section(TicketGroup.AT_DATASOFT, "With Datasoft"));
+                    new Section(TicketGroup.AT_DATASOFT, "With Datasoft"), new Section(TicketGroup.DONE, "Solved and closed, newest first"));
             case INTERNAL_SOLVER -> List.of(new Section(TicketGroup.MY_TASKS, "My tasks"));
             case CLIENT_ADMIN -> List.of(new Section(TicketGroup.TO_DECIDE, "Disputes: your decision is needed"), new Section(TicketGroup.NOT_CHECKED, "Not checked in time"),
                     new Section(TicketGroup.OPEN, "Open tickets"));
@@ -126,14 +127,19 @@ class Dashboard {
             return List.of();
         }
         Map<String, List<String>> names = new LinkedHashMap<>();
+        // With more than one developer, the ticket can be in progress while one of them waits.
+        Map<String, List<String>> waiting = new LinkedHashMap<>();
         // The group has only tickets of this PM, so the names are for them (4.2, rule 3).
         jdbc.sql("""
-                SELECT t.ticket_no, u.full_name FROM ticket_assignment a JOIN ticket t ON t.id = a.ticket_id JOIN app_user u ON u.id = a.developer_id
+                SELECT t.ticket_no, u.full_name, a.work_status FROM ticket_assignment a JOIN ticket t ON t.id = a.ticket_id JOIN app_user u ON u.id = a.developer_id
                 WHERE a.ended_at IS NULL AND t.ticket_no IN (:numbers) ORDER BY a.id""").param("numbers", tickets.stream().map(TicketRow::ticketNo).toList())
                 .query(row -> {
                     names.computeIfAbsent(row.getString(1), number -> new ArrayList<>()).add(row.getString(2));
+                    if (row.getString(3).equals(WorkStatus.PENDING.name())) {
+                        waiting.computeIfAbsent(row.getString(1), number -> new ArrayList<>()).add(row.getString(2));
+                    }
                 });
-        return tickets.stream().map(ticket -> new WorkRow(ticket, names.getOrDefault(ticket.ticketNo(), List.of()))).toList();
+        return tickets.stream().map(ticket -> new WorkRow(ticket, names.getOrDefault(ticket.ticketNo(), List.of()), waiting.getOrDefault(ticket.ticketNo(), List.of()))).toList();
     }
 
     /** Numbers that are not about tickets. */

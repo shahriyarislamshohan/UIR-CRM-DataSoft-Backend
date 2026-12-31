@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -284,6 +285,16 @@ class ChatTest extends TicketFlow {
         }
         as(Role.DEVELOPER).get(path(ticketNo, ChatChannel.PM_DEVELOPER)).andExpect(jsonPath("$.messages[0].senderName").value("Development team")).andExpect(jsonPath("$.withName").value(pm.getFullName()))
                 .andExpect(jsonPath("$.names", hasSize(1)));
+        // Without a name, a developer still knows who writes: the PM, or which other developer.
+        send(as(Role.PROJECT_MANAGER), ticketNo, ChatChannel.PM_DEVELOPER, "Good").andExpect(status().isOk());
+        send(as(Role.DEVELOPER), ticketNo, ChatChannel.PM_DEVELOPER, "I take the server").andExpect(status().isOk());
+        as(Role.DEVELOPER).get(path(ticketNo, ChatChannel.PM_DEVELOPER)).andExpect(jsonPath("$.otherDevelopers").value(true))
+                .andExpect(jsonPath("$.messages[0].senderRole").value("Developer")).andExpect(jsonPath("$.messages[0].developerNumber").value(2))
+                .andExpect(jsonPath("$.messages[1].senderName").value(pm.getFullName())).andExpect(jsonPath("$.messages[1].senderRole").value("Project Manager"))
+                .andExpect(jsonPath("$.messages[1].developerNumber").value(nullValue())).andExpect(jsonPath("$.messages[2].fromMe").value(true));
+        other.get(path(ticketNo, ChatChannel.PM_DEVELOPER)).andExpect(jsonPath("$.messages[2].developerNumber").value(1))
+                .andExpect(content().string(not(containsString(developer.getFullName()))));
+        as(Role.PROJECT_MANAGER).get(path(ticketNo, ChatChannel.PM_DEVELOPER)).andExpect(jsonPath("$.otherDevelopers").value(false)).andExpect(jsonPath("$.messages[0].developerNumber").value(nullValue()));
         as(Role.PROJECT_MANAGER).get(path(ticketNo, ChatChannel.PM_DEVELOPER)).andExpect(jsonPath("$.messages[0].senderName").value(second.getFullName())).andExpect(jsonPath("$.names", hasSize(2)));
         // Writing the name anyway tells nobody that it was right.
         send(as(Role.DEVELOPER), ticketNo, ChatChannel.PM_DEVELOPER, "@" + second.getFullName() + " hello").andExpect(status().isOk());
