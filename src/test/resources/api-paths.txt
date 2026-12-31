@@ -16,6 +16,7 @@ GET /clients/{id}/readiness
 GET /csrf
 GET /dashboard
 GET /files/{id}
+GET /me/profile
 GET /my-work
 GET /notification-preferences
 GET /notifications
@@ -58,6 +59,7 @@ POST /clients/{id}/first-admin
 POST /clients/{id}/logo
 POST /clients/{id}/products
 POST /files
+POST /me/logout-others
 POST /notifications/read-all
 POST /notifications/{id}/read
 POST /products
@@ -125,6 +127,8 @@ PUT /admin/working-hours
 PUT /chat-messages/{id}
 PUT /clients/{id}
 PUT /clients/{id}/analyzers
+PUT /me/password
+PUT /me/profile
 PUT /notification-preferences
 PUT /teams/{id}
 PUT /ticket-drafts/{id}

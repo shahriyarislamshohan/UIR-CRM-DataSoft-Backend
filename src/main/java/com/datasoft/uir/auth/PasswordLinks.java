@@ -14,6 +14,7 @@ import com.datasoft.uir.notification.Outbox;
 import com.datasoft.uir.user.AppUser;
 import com.datasoft.uir.user.AppUserRepository;
 import com.datasoft.uir.user.UserStatus;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -107,16 +108,34 @@ public class PasswordLinks {
         UserToken row = tokens.lockByHash(hash).filter(this::usable).orElseThrow(PasswordLinks::expired);
         Instant now = clock.instant();
         boolean first = row.getPurpose() == TokenPurpose.INVITE;
-        user.setPasswordHash(passwords.encode(password));
         user.setStatus(UserStatus.ACTIVE);
+        saveNew(user, password, first ? "ACCOUNT_ACTIVATED" : "PASSWORD_CHANGED", now, ip);
+        return LoginService.normal(user.getEmail());
+    }
+
+    /** A person who is logged in and knows the password. Ends all sessions, also the one of this request. */
+    public void changePassword(long userId, String current, String password, String ip) {
+        AppUser user = users.lockById(userId).orElseThrow();
+        // bcrypt reads only 72 bytes, so a longer text is never right.
+        if (current.getBytes(StandardCharsets.UTF_8).length > 72 || !passwords.matches(current, user.getPasswordHash())) {
+            throw new ApiException(ErrorCode.RULE_BROKEN, "The current password is not right.");
+        }
+        if (current.equals(password)) {
+            throw new ApiException(ErrorCode.RULE_BROKEN, "The new password must be different from the current one.");
+        }
+        saveNew(user, password, "PASSWORD_CHANGED", clock.instant(), ip);
+    }
+
+    /** Old links, codes and sessions are over with the old password (9.2). */
+    private void saveNew(AppUser user, String password, String action, Instant now, String ip) {
+        user.setPasswordHash(passwords.encode(password));
         user.setFailedLogins(0);
         user.setLockedUntil(null);
-        tokens.cancelOpen(userId, now);
-        challenges.cancelOpen(userId, now);
-        sessions.endAll(userId);
-        audit.record(new AuditEntry(userId, user.getRole(), user.getClient() == null ? null : user.getClient().getId(),
-                first ? "ACCOUNT_ACTIVATED" : "PASSWORD_CHANGED", "app_user", userId.toString(), null, ip));
-        return LoginService.normal(user.getEmail());
+        tokens.cancelOpen(user.getId(), now);
+        challenges.cancelOpen(user.getId(), now);
+        sessions.endAll(user.getId());
+        audit.record(new AuditEntry(user.getId(), user.getRole(), user.getClient() == null ? null : user.getClient().getId(), action, "app_user",
+                user.getId().toString(), null, ip));
     }
 
     /** An invitation is only for a new person, and a reset only for an active one. */

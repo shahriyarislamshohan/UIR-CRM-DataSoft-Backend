@@ -21,7 +21,8 @@ public class TryLimiter {
         CODE,
         RESEND,
         FORGOT_PASSWORD,
-        LINK
+        LINK,
+        CHANGE_PASSWORD
     }
 
     static final int PER_ACCOUNT = 10;

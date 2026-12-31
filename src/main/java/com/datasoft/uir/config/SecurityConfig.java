@@ -48,6 +48,10 @@ public class SecurityConfig {
                                 "/api/v1/auth/forgot-password", "/api/v1/auth/tokens/{token}/password", "/api/v1/auth/tokens/{token}/renew").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated()
+                        // Always the person of the session. There is no id in the address.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/me/profile").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/me/profile", "/api/v1/me/password").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/me/logout-others").authenticated()
                         .requestMatchers("/api/v1/ticket-form", "/api/v1/ticket-drafts", "/api/v1/ticket-drafts/{id}",
                                 "/api/v1/tickets/similar").hasAuthority("TICKET_CREATE")
                         .requestMatchers(HttpMethod.POST, "/api/v1/tickets").hasAuthority("TICKET_CREATE")

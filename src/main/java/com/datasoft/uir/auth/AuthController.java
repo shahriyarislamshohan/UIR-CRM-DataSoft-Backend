@@ -22,6 +22,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -37,16 +38,18 @@ public class AuthController {
     private final Sessions sessions;
     private final TryLimiter limiter;
     private final AppUserRepository users;
+    private final CurrentUserService currentUsers;
     private final SettingsService settings;
     private final TaskExecutor background;
 
     public AuthController(LoginService logins, PasswordLinks links, Sessions sessions, TryLimiter limiter, AppUserRepository users,
-            SettingsService settings, @Qualifier("applicationTaskExecutor") TaskExecutor background) {
+            CurrentUserService currentUsers, SettingsService settings, @Qualifier("applicationTaskExecutor") TaskExecutor background) {
         this.logins = logins;
         this.links = links;
         this.sessions = sessions;
         this.limiter = limiter;
         this.users = users;
+        this.currentUsers = currentUsers;
         this.settings = settings;
         this.background = background;
     }
@@ -111,6 +114,26 @@ public class AuthController {
         links.renew(token);
     }
 
+    /** From the profile page. All other sessions end, and this browser gets a new one, so the person stays logged in here. */
+    @PutMapping("/me/password")
+    CurrentUserView changePassword(@Me CurrentUser me, @Valid @RequestBody ChangePasswordRequest request, HttpServletRequest http, HttpServletResponse response) {
+        String email = LoginService.normal(users.findById(me.id()).orElseThrow().getEmail());
+        // Otherwise someone at an open computer could guess the password.
+        limiter.countAccount(Kind.CHANGE_PASSWORD, email);
+        links.changePassword(me.id(), request.currentPassword(), request.newPassword(), http.getRemoteAddr());
+        limiter.forget(email);
+        CurrentUser now = currentUsers.load(me.id()).orElseThrow();
+        sessions.start(now, http, response);
+        return view(now);
+    }
+
+    /** For a login that was forgotten on another computer, or a lost phone. */
+    @PostMapping("/me/logout-others")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void logoutOthers(@Me CurrentUser me, HttpServletRequest http) {
+        sessions.endOthers(me.id(), http);
+    }
+
     private CurrentUserView view(CurrentUser current) {
         AppUser user = users.findWithClient(current.id()).orElseThrow();
         return new CurrentUserView(user.getId(), user.getFullName(), user.getEmail(), user.getRole(), user.getRole().label(),
@@ -135,6 +158,9 @@ public class AuthController {
     }
 
     record NewPasswordRequest(@GoodPassword String password) {
+    }
+
+    record ChangePasswordRequest(@NotBlank @Size(max = 200) String currentPassword, @GoodPassword String newPassword) {
     }
 
     record TokenView(boolean usable, TokenPurpose purpose) {

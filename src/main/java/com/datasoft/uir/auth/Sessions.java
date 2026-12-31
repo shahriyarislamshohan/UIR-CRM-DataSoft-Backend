@@ -57,6 +57,12 @@ public class Sessions {
         saved.findByPrincipalName(Long.toString(userId)).keySet().forEach(saved::deleteById);
     }
 
+    /** On every other computer and phone. The session of this request stays. */
+    public void endOthers(long userId, HttpServletRequest request) {
+        String own = request.getSession().getId();
+        saved.findByPrincipalName(Long.toString(userId)).keySet().stream().filter(id -> !id.equals(own)).forEach(saved::deleteById);
+    }
+
     static SecurityContext context(CurrentUser user) {
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(user, null,

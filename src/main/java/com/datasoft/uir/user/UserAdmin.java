@@ -15,6 +15,7 @@ import com.datasoft.uir.user.UserController.DeactivationCheck;
 import com.datasoft.uir.user.UserController.LeavePeriod;
 import com.datasoft.uir.user.UserController.NewUserRequest;
 import com.datasoft.uir.user.UserController.PersonOption;
+import com.datasoft.uir.user.UserController.ProfileView;
 import com.datasoft.uir.user.UserController.UserView;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -313,6 +314,27 @@ public class UserAdmin {
         }
         audit.record(me, idOf(user.getClient()), "USER_TURNED_ON", "app_user", id, Map.of("name", user.getFullName()));
         return view(me, user);
+    }
+
+    // ---- the own profile
+
+    @Transactional(readOnly = true)
+    public ProfileView profile(CurrentUser me) {
+        AppUser user = users.findWithClient(me.id()).orElseThrow(UserAdmin::notFound);
+        AppUser backup = user.getRole() == Role.DEVELOPER ? null : user.getBackupUser();
+        return new ProfileView(user.getId(), user.getFullName(), user.getEmail(), user.getPhone(), user.getDepartment(), user.getRole(), user.getRole().label(),
+                user.getClient() == null ? null : user.getClient().getName(), user.getSupervisor() == null ? null : user.getSupervisor().getFullName(),
+                backup == null ? null : backup.getFullName(), leaveOf(user), workplaces.companiesOf(List.of(me.id())).getOrDefault(me.id(), List.of()),
+                user.getLastLoginAt());
+    }
+
+    /** Only the phone number. Name, department and role are changed by the administrator, because the history of the tickets depends on them. */
+    public ProfileView changeProfile(CurrentUser me, String phone) {
+        AppUser user = users.lockById(me.id()).orElseThrow(UserAdmin::notFound);
+        Map<String, Object> before = summary(user);
+        user.setPhone(blankToNull(phone));
+        audit.recordChange(me, idOf(user.getClient()), "USER_CHANGED", "app_user", me.id(), before, summary(user));
+        return profile(me);
     }
 
     // ---- backup and leave
