@@ -36,6 +36,6 @@ public class DashboardController {
     record DashboardSection(@NotNull String code, @NotNull String title, @NotNull String filter, long total, List<TicketRow> tickets) {
     }
 
-    record WorkRow(@NotNull TicketRow ticket, List<String> developers) {
+    record WorkRow(@NotNull TicketRow ticket, List<String> developers, List<String> waiting) {
     }
 }

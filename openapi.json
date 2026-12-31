@@ -2201,6 +2201,9 @@
             },
             "type" : "array"
           },
+          "otherDevelopers" : {
+            "type" : "boolean"
+          },
           "withName" : {
             "type" : "string"
           },
@@ -2208,7 +2211,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "canWrite", "closed", "hasOlder", "messages", "names", "withName" ],
+        "required" : [ "canWrite", "closed", "hasOlder", "messages", "names", "otherDevelopers", "withName" ],
         "type" : "object"
       },
       "MessageView" : {
@@ -2219,6 +2222,10 @@
           "createdAt" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "developerNumber" : {
+            "format" : "int32",
+            "type" : "integer"
           },
           "editedAt" : {
             "format" : "date-time",
@@ -2240,11 +2247,14 @@
           "senderName" : {
             "type" : "string"
           },
+          "senderRole" : {
+            "type" : "string"
+          },
           "text" : {
             "type" : "string"
           }
         },
-        "required" : [ "canEdit", "createdAt", "files", "fromMe", "id", "senderName", "text" ],
+        "required" : [ "canEdit", "createdAt", "files", "fromMe", "id", "senderName", "senderRole", "text" ],
         "type" : "object"
       },
       "MyWork" : {
@@ -4415,7 +4425,7 @@
         "type" : "object"
       },
       "TicketGroup" : {
-        "enum" : [ "OPEN", "LATE", "TO_REVIEW", "NOT_CHECKED", "INSIDE", "AT_DATASOFT", "CLIENT_MUST_ANSWER", "TO_CLOSE", "REPORTER_MUST_ANSWER", "TO_TRY", "MY_TASKS", "DUE_TODAY", "TO_ROUTE", "WAITING_FOR_CLIENT", "RETURNED", "DISPUTED", "TO_DECIDE", "TO_PLAN", "TO_CHECK", "IN_WORK", "MY_LATE", "GENERAL" ],
+        "enum" : [ "OPEN", "LATE", "TO_REVIEW", "NOT_CHECKED", "INSIDE", "AT_DATASOFT", "CLIENT_MUST_ANSWER", "TO_CLOSE", "DONE", "REPORTER_MUST_ANSWER", "TO_TRY", "MY_TASKS", "DUE_TODAY", "TO_ROUTE", "WAITING_FOR_CLIENT", "RETURNED", "DISPUTED", "TO_DECIDE", "TO_PLAN", "TO_CHECK", "IN_WORK", "MY_LATE", "GENERAL" ],
         "type" : "string"
       },
       "TicketRoute" : {
@@ -4682,9 +4692,15 @@
           },
           "ticket" : {
             "$ref" : "#/components/schemas/TicketRow"
+          },
+          "waiting" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
-        "required" : [ "developers", "ticket" ],
+        "required" : [ "developers", "ticket", "waiting" ],
         "type" : "object"
       },
       "WorkStatus" : {

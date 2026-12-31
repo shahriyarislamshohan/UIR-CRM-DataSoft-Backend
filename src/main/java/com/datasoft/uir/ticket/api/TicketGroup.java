@@ -14,6 +14,8 @@ public enum TicketGroup {
     AT_DATASOFT("t.route <> 'INTERNAL' AND t.status NOT IN ('SOLVED', 'CLOSED')"),
     CLIENT_MUST_ANSWER("t.status IN ('RETURNED', 'WAITING_FOR_CLIENT')"),
     TO_CLOSE("t.status = 'SOLVED'"),
+    /** Solved and closed. A rejected ticket was never solved. */
+    DONE("t.status = 'CLOSED' AND t.solvedAt IS NOT NULL"),
     /** The Root User. */
     REPORTER_MUST_ANSWER("t.status = 'IN_REVIEW' AND EXISTS (SELECT 1 FROM TicketInfoRequest q WHERE q.ticket.id = t.id AND q.kind = 'REPORTER' AND q.answeredAt IS NULL)"),
     TO_TRY("t.status = 'SOLVED' AND t.reporterFeedback IS NULL"),
@@ -50,6 +52,11 @@ public enum TicketGroup {
 
     TicketGroup(String condition) {
         this.condition = "(" + condition + ")";
+    }
+
+    /** The other groups never need the old tickets, so only this one looks at them. */
+    boolean isOver() {
+        return this == DONE;
     }
 
     String condition() {

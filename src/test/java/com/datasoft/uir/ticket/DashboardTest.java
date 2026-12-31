@@ -120,7 +120,50 @@ class DashboardTest extends TicketFlow {
         assertThat(arif.path("work")).hasSize(2);
         assertThat(arif.path("work").path(0).path("developers").path(0).asString()).isEqualTo(developer.getFullName());
         assertThat(arif.path("workload").path(0).path("openTickets").asInt()).isEqualTo(2);
+        assertThat(arif.path("work").path(0).path("waiting")).isEmpty();
         assertThat(dashboard(Role.DEVELOPER).path("cards")).isEmpty();
+    }
+
+    /** The other one goes on, so the ticket is still in progress. The PM must see who is stuck. */
+    @Test
+    void thePmSeesWhoWaits() throws Exception {
+        String ticketNo = withPm("Two people");
+        AppUser other = person(Role.DEVELOPER, null);
+        jdbc.sql("INSERT INTO team_member (team_id, developer_id) VALUES (?, ?)").params(team, other.getId()).update();
+        act(as(Role.PROJECT_MANAGER), ticketNo, "plan", "\"priority\":\"HIGH\",\"developerIds\":[" + developer.getId() + "," + other.getId() + "]").andExpect(status().isOk());
+        act(logIn(other), ticketNo, "set-work-status", "\"workStatus\":\"WORKING\"").andExpect(status().isOk());
+        act(as(Role.DEVELOPER), ticketNo, "set-work-status", "\"workStatus\":\"PENDING\",\"pendingReason\":\"WAITING_ACCESS\",\"note\":\"n\"").andExpect(status().isOk());
+        JsonNode row = dashboard(Role.PROJECT_MANAGER).path("work").path(0);
+        assertThat(row.path("ticket").path("status").asString()).isEqualTo("IN_PROGRESS");
+        assertThat(row.path("developers")).hasSize(2);
+        assertThat(row.path("waiting")).hasSize(1);
+        assertThat(row.path("waiting").path(0).asString()).isEqualTo(developer.getFullName());
+        assertThat(jdbc.sql("SELECT title FROM notification WHERE user_id = ? ORDER BY id DESC LIMIT 1").param(pm.getId()).query(String.class).single())
+                .endsWith(" paused " + ticketNo + ": Waiting for access");
+    }
+
+    /** A solved ticket stays visible for the supervisor after it is closed. A rejected one was not solved, and a reopened one is open again. */
+    @Test
+    void theSupervisorSeesWhatWasSolved() throws Exception {
+        many();
+        assertThat(card(dashboard(Role.CLIENT_SUPERVISOR), "DONE")).isZero();
+        List<String> closed = new ArrayList<>();
+        for (String title : List.of("First", "Second")) {
+            String ticketNo = planned(title);
+            act(as(Role.DEVELOPER), ticketNo, "set-work-status", "\"workStatus\":\"DONE\",\"note\":\"n\"").andExpect(status().isOk());
+            act(as(Role.PROJECT_MANAGER), ticketNo, "approve-fix", "\"publicNote\":\"Fixed\"").andExpect(status().isOk());
+            act(as(Role.CLIENT_SUPERVISOR), ticketNo, "confirm-close", "").andExpect(status().isOk());
+            closed.add(ticketNo);
+        }
+        JsonNode boss = dashboard(Role.CLIENT_SUPERVISOR);
+        assertThat(card(boss, "DONE")).isEqualTo(2);
+        assertThat(card(boss, "TO_CLOSE")).isEqualTo(1);
+        JsonNode done = boss.path("sections").path(boss.path("sections").size() - 1);
+        assertThat(done.path("code").asString()).isEqualTo("DONE");
+        assertThat(List.of(done.path("tickets").path(0).path("ticketNo").asString(), done.path("tickets").path(1).path("ticketNo").asString())).isEqualTo(closed.reversed());
+        as(Role.CLIENT_SUPERVISOR).get("/tickets?group=DONE").andExpect(jsonPath("$.total").value(2));
+        act(as(Role.ROOT_USER), closed.getFirst(), "reopen", "\"reason\":\"Again\"").andExpect(status().isOk());
+        assertThat(card(dashboard(Role.CLIENT_SUPERVISOR), "DONE")).isEqualTo(1);
     }
 
     /** The number on a card, the short list and the full list behind it are the same for everyone. */

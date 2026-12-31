@@ -71,7 +71,7 @@ public class WorkService {
                     String said = "Put the work on hold: " + reason.text();
                     step.history(ticket.getStatus() == TicketStatus.ON_HOLD ? Visibility.BOTH : Visibility.DATASOFT,
                             new Texts(said, null, null, said + ". Note for the PM: " + text));
-                    step.needs(ticket.getPm(), "Pending: " + ticket.getTicketNo());
+                    step.needs(ticket.getPm(), name + " paused " + ticket.getTicketNo() + ": " + reason.text());
                 }
                 case DONE -> {
                     needed(text, "Please write what you changed.");

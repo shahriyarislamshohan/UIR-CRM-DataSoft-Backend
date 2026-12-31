@@ -34,6 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.MANDATORY)
 public class ChatAccess {
 
+    /** What a developer reads in place of the name of another developer (4.4). */
+    static final String HIDDEN = "Development team";
     private static final String SENT = "t.sentToDatasoftAt IS NOT NULL AND ";
 
     private final TicketAccess access;
@@ -178,6 +180,6 @@ public class ChatAccess {
      */
     static String name(AppUser user, ChatChannel channel, Reader reader) {
         boolean hidden = channel == ChatChannel.PM_DEVELOPER && reader.role() == Role.DEVELOPER && user.getRole() != Role.PROJECT_MANAGER && user.getId() != reader.me().id();
-        return hidden ? "Development team" : user.getFullName();
+        return hidden ? HIDDEN : user.getFullName();
     }
 }

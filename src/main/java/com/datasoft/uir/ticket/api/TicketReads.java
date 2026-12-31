@@ -221,22 +221,30 @@ class TicketReads {
     /** The numbers of a dashboard, all with one look at the tickets. */
     Map<TicketGroup, Long> count(Reader reader, List<TicketGroup> groups) {
         Map<TicketGroup, Long> found = new EnumMap<>(TicketGroup.class);
-        if (groups.isEmpty()) {
+        // Closed tickets grow every day. They are counted alone, so the other numbers stay fast.
+        groups.stream().filter(TicketGroup::isOver).forEach(group -> {
+            TypedQuery<Long> over = em.createQuery("SELECT COUNT(t) FROM Ticket t WHERE " + TicketAccess.where(reader) + " AND " + condition(group, reader), Long.class);
+            fill(over, reader, Map.of());
+            found.put(group, over.getSingleResult());
+        });
+        List<TicketGroup> open = groups.stream().filter(group -> !group.isOver()).toList();
+        if (open.isEmpty()) {
             return found;
         }
-        String sums = groups.stream().map(group -> "SUM(CASE WHEN " + condition(group, reader) + " THEN 1 ELSE 0 END)").collect(Collectors.joining(", "));
+        String sums = open.stream().map(group -> "SUM(CASE WHEN " + condition(group, reader) + " THEN 1 ELSE 0 END)").collect(Collectors.joining(", "));
         TypedQuery<Object[]> query = em.createQuery("SELECT COUNT(t), " + sums + " FROM Ticket t WHERE " + TicketGroup.NOT_OVER + " AND " + TicketAccess.where(reader), Object[].class);
         fill(query, reader, Map.of());
         Object[] row = query.getSingleResult();
-        for (int i = 0; i < groups.size(); i++) {
-            found.put(groups.get(i), row[i + 1] == null ? 0 : ((Number) row[i + 1]).longValue());
+        for (int i = 0; i < open.size(); i++) {
+            found.put(open.get(i), row[i + 1] == null ? 0 : ((Number) row[i + 1]).longValue());
         }
         return found;
     }
 
     List<TicketRow> first(Reader reader, TicketGroup group, int most) {
-        String where = " WHERE " + TicketGroup.NOT_OVER + " AND " + TicketAccess.where(reader) + " AND " + condition(group, reader);
-        return rows(tickets(reader, where + order(TicketSort.PRIORITY, false, reader), Map.of(), 0, most), reader, clock.instant());
+        String where = " WHERE " + (group.isOver() ? "" : TicketGroup.NOT_OVER + " AND ") + TicketAccess.where(reader) + " AND " + condition(group, reader);
+        String order = group.isOver() ? " ORDER BY t.closedAt DESC, t.id DESC" : order(TicketSort.PRIORITY, false, reader);
+        return rows(tickets(reader, where + order, Map.of(), 0, most), reader, clock.instant());
     }
 
     /** Products and companies that this person really has tickets of. Nobody learns the names of others. */
