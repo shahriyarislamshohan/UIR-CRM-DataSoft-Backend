@@ -54,6 +54,22 @@ class DemoPeopleTest extends IntegrationTest {
                 .withMessageContaining("without the profile dev");
     }
 
+    /** For start-lan-test.ps1. Without its setting, or at the name of a real server, UIR still refuses. */
+    @Test
+    void onlyTheTestInTheLocalNetworkMayHaveDemoPeopleWithHttps() {
+        startAt("https://192.168.1.5:14271", "true");
+        for (String[] refused : new String[][] {{"https://192.168.1.5:14271", "false"}, {"https://uir.example.com", "true"}, {"https://192.168.1.5.example.com:14271", "true"}}) {
+            assertThatIllegalStateException().isThrownBy(() -> startAt(refused[0], refused[1])).withMessageContaining("without the profile dev");
+        }
+    }
+
+    private void startAt(String address, String lanTest) {
+        MockEnvironment environment = new MockEnvironment().withProperty("uir.lan-test", lanTest);
+        environment.setActiveProfiles("dev");
+        UirProperties settings = new UirProperties(address, "x".repeat(32), null, "uir@example.com", "target", true, "Demo-Password-1");
+        new DemoPeople(em, mock(ClientRepository.class), jdbc, encoder, settings, environment, transactions);
+    }
+
     @Test
     @Transactional
     void thereIsADemoPersonForEveryRole() {

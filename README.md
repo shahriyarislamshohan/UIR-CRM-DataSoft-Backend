@@ -50,6 +50,18 @@ For the built version, use `npm run build` and `npm run serve`, then open http:/
 
 Stop: Ctrl+C in both windows, then `stop-mail.ps1` and `stop-db.ps1`.
 
+## Test from other computers in the same network
+
+Only for tests with the demo people, never for real data. Start MySQL and Mailpit as above and stop the normal backend and page server. Then:
+
+```powershell
+. .\backend\scripts\use-tools.ps1
+cd frontend; npm run build; cd ..
+.\backend\scripts\start-lan-test.ps1
+```
+
+The window shows two addresses: UIR (port 14271) and the emails with the login codes (port 14272). Each browser shows a warning once, because the certificate is made on this computer. Computers outside your own network are refused. Everybody inside it can read the test emails and log in as any demo person, so stop it with Ctrl+C after the test.
+
 ## Checks
 
 Run `. .\backend\scripts\use-tools.ps1` first in each new window. The database must be running.

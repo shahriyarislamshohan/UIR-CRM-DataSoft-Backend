@@ -59,9 +59,14 @@ public class DemoPeople implements ApplicationRunner {
         if (on && !environment.acceptsProfiles(Profiles.of("dev"))) {
             throw new IllegalStateException("Demo people are only for the profile dev. Turn off uir.demo-data.");
         }
-        if (on && settings.baseUrl().startsWith("https://")) {
+        if (on && settings.baseUrl().startsWith("https://") && !lanTest(settings, environment)) {
             throw new IllegalStateException("The address in UIR_BASE_URL is for real use. Start UIR without the profile dev, or everyone could log in as a demo person.");
         }
+    }
+
+    /** start-lan-test.ps1: only with its own setting, and only at a plain number address. A real name of a server is never a test. */
+    private static boolean lanTest(UirProperties settings, Environment environment) {
+        return environment.getProperty("uir.lan-test", Boolean.class, false) && settings.baseUrl().matches("https://\\d{1,3}(\\.\\d{1,3}){3}:\\d+");
     }
 
     @Override
