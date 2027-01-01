@@ -4,6 +4,8 @@ Issue tracking between client companies and Datasoft. `backend/` is Java 21 with
 
 How to use the system, with pictures for each role: `frontend/user-guide/README.md`, also as a PDF to print or send.
 
+**New computer, for example an Ubuntu laptop?** Follow [RUN-ON-A-NEW-COMPUTER.md](RUN-ON-A-NEW-COMPUTER.md) step by step.
+
 ## Programs
 
 UIR uses its own programs in `%USERPROFILE%\uir-tools`. They are ZIP files, so nothing is installed and no Windows setting changes. Other versions of Java and Node on the computer stay as they are.
